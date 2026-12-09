@@ -1,0 +1,142 @@
+import type { Timestamp } from 'firebase/firestore';
+
+export type ProductCategory =
+  | 'eletronicos'
+  | 'eletrodomesticos'
+  | 'moda'
+  | 'beleza'
+  | 'casa'
+  | 'cursos_digitais';
+
+export type ProductType = 'fisico' | 'digital';
+
+export type PaymentMethod =
+  | 'multicaixa_express'
+  | 'paypay'
+  | 'referencia'
+  | 'entrega';
+
+export type OrderStatus =
+  | 'pending'
+  | 'paid'
+  | 'preparing'
+  | 'shipped'
+  | 'delivered'
+  | 'cancelled';
+
+export type UserRole = 'buyer' | 'seller' | 'affiliate';
+
+export const VALIDATION_LIMITS = {
+  idPattern: /^[a-zA-Z0-9_-]+$/,
+  titleMin: 3,
+  titleMax: 120,
+  descriptionMin: 10,
+  descriptionMax: 1600,
+  priceMax: 50000000,
+  commissionMin: 1,
+  commissionMax: 60,
+  stockMax: 100000,
+  sellerNameMin: 2,
+  sellerNameMax: 80,
+  provinceMax: 60,
+  addressMax: 240,
+  phoneMin: 6,
+  phoneMax: 30,
+  ibanMax: 40,
+  affiliateCodeMin: 4,
+  affiliateCodeMax: 32,
+} as const;
+
+export interface Product {
+  id: string;
+  title: string;
+  description: string;
+  category: ProductCategory;
+  productType: ProductType;
+  priceAoa: number;
+  compareAtPriceAoa?: number;
+  commissionRate: number;
+  stock: number;
+  sellerId: string;
+  sellerName: string;
+  provinceOrigin: string;
+  imageUrl?: string;
+  svgVariant?: string;
+  featured?: boolean;
+  status: 'active' | 'paused';
+  isBundled?: boolean;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface CartItem {
+  product: Product;
+  quantity: number;
+}
+
+export interface UserProfile {
+  uid: string;
+  displayName: string;
+  role: UserRole;
+  affiliateCode: string;
+  storeName?: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface UserPrivateInfo {
+  uid: string;
+  email: string;
+  phone?: string;
+  province?: string;
+  address?: string;
+  iban?: string;
+  updatedAt?: Timestamp;
+}
+
+export interface OrderRecord {
+  id: string;
+  orderCode: string;
+  buyerId: string;
+  buyerName: string;
+  buyerPhone: string;
+  province: string;
+  deliveryAddress: string;
+  paymentMethod: PaymentMethod;
+  paymentReference?: string;
+  status: OrderStatus;
+  subtotalAoa: number;
+  shippingAoa: number;
+  totalAoa: number;
+  itemsCount: number;
+  affiliateCode?: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface OrderItemRecord {
+  id: string;
+  orderId: string;
+  buyerId: string;
+  productId: string;
+  title: string;
+  productType: ProductType;
+  unitPriceAoa: number;
+  quantity: number;
+  lineTotalAoa: number;
+}
+
+export interface AffiliateLinkRecord {
+  id: string;
+  affiliateUid: string;
+  affiliateCode: string;
+  productId: string;
+  productTitle: string;
+  priceAoa: number;
+  commissionRate: number;
+  clicks: number;
+  conversions: number;
+  earningsAoa: number;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}

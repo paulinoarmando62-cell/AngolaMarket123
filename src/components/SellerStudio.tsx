@@ -1,0 +1,759 @@
+import { useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
+import { collection, deleteDoc, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import {
+  Calculator,
+  ImagePlus,
+  PackagePlus,
+  PauseCircle,
+  Pencil,
+  PlayCircle,
+  Store,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { db, handleFirestoreError, OperationType } from '../firebase';
+import type { Product, ProductCategory, ProductType } from '../types';
+import { VALIDATION_LIMITS } from '../types';
+import { ANGOLA_PROVINCES, CATEGORY_LABELS, formatAoa, sanitizeId } from '../utils/format';
+
+interface SellerStudioProps {
+  user: User | null;
+  sellerProducts: Product[];
+  onRequireAuth: () => Promise<void>;
+  onRefreshProducts: () => Promise<void>;
+}
+
+const PLATFORM_FEE_RATE = 10;
+
+async function compressImageToJpegBlob(file: File): Promise<Blob> {
+  const imageUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Não foi possível ler a imagem selecionada.'));
+      el.src = imageUrl;
+    });
+
+    const maxDim = 1000;
+    let width = img.naturalWidth || 800;
+    let height = img.naturalHeight || 600;
+    if (width > maxDim || height > maxDim) {
+      if (width >= height) {
+        height = Math.round((height * maxDim) / width);
+        width = maxDim;
+      } else {
+        width = Math.round((width * maxDim) / height);
+        height = maxDim;
+      }
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return file;
+    }
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.84)
+    );
+    return blob || file;
+  } finally {
+    URL.revokeObjectURL(imageUrl);
+  }
+}
+
+export function SellerStudio({
+  user,
+  sellerProducts,
+  onRequireAuth,
+  onRefreshProducts,
+}: SellerStudioProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [category, setCategory] = useState<ProductCategory>('eletronicos');
+  const [productType, setProductType] = useState<ProductType>('fisico');
+  const [priceAoa, setPriceAoa] = useState('');
+  const [compareAtPriceAoa, setCompareAtPriceAoa] = useState('');
+  const [commissionRate, setCommissionRate] = useState('15');
+  const [stock, setStock] = useState('10');
+  const [sellerName, setSellerName] = useState(user?.displayName || '');
+  const [provinceOrigin, setProvinceOrigin] = useState('Luanda');
+  const [imageUrl, setImageUrl] = useState('');
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const resetForm = () => {
+    setEditingId(null);
+    setTitle('');
+    setDescription('');
+    setCategory('eletronicos');
+    setProductType('fisico');
+    setPriceAoa('');
+    setCompareAtPriceAoa('');
+    setCommissionRate('15');
+    setStock('10');
+    setImageUrl('');
+    setProvinceOrigin('Luanda');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const startEditing = (product: Product) => {
+    setFeedback(null);
+    setEditingId(product.id);
+    setTitle(product.title);
+    setDescription(product.description);
+    setCategory(product.category);
+    setProductType(product.productType);
+    setPriceAoa(String(product.priceAoa));
+    setCompareAtPriceAoa(product.compareAtPriceAoa ? String(product.compareAtPriceAoa) : '');
+    setCommissionRate(String(product.commissionRate));
+    setStock(String(product.stock));
+    setSellerName(product.sellerName);
+    setProvinceOrigin(
+      product.productType === 'digital' ? 'Luanda' : product.provinceOrigin || 'Luanda'
+    );
+    setImageUrl(product.imageUrl || '');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFeedback(null);
+
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setFeedback({ type: 'err', text: 'Seleciona uma imagem JPEG, PNG ou WebP.' });
+      return;
+    }
+
+    setUploadingImage(true);
+    try {
+      const compressedBlob = await compressImageToJpegBlob(file);
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': compressedBlob.type || 'image/jpeg' },
+        body: compressedBlob,
+      });
+
+      const data = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !data.url) {
+        throw new Error(data.error || 'Falha ao enviar imagem.');
+      }
+
+      setImageUrl(data.url);
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Erro ao carregar a imagem.',
+      });
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  // Real-time seller payout calculation
+  const numericPrice = Math.max(0, Number(priceAoa) || 0);
+  const numericCommission = Math.max(0, Math.min(60, Number(commissionRate) || 0));
+  const platformFeeAoa = Math.round((numericPrice * PLATFORM_FEE_RATE) / 100);
+  const affiliateFeeAoa = Math.round((numericPrice * numericCommission) / 100);
+  const sellerNetWithAffiliate = Math.max(0, numericPrice - platformFeeAoa - affiliateFeeAoa);
+  const sellerNetDirect = Math.max(0, numericPrice - platformFeeAoa);
+  const sellerNetPercent = Math.max(0, 100 - PLATFORM_FEE_RATE - numericCommission);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+
+    if (!user) {
+      await onRequireAuth();
+      return;
+    }
+
+    const cleanTitle = title.trim().slice(0, VALIDATION_LIMITS.titleMax);
+    const cleanDesc = description.trim().slice(0, VALIDATION_LIMITS.descriptionMax);
+    const cleanSeller = (sellerName.trim() || user.displayName || 'Vendedor AngolaMarket').slice(
+      0,
+      VALIDATION_LIMITS.sellerNameMax
+    );
+    const cleanImage = imageUrl.trim().slice(0, 300);
+    const priceNum = Number(priceAoa);
+    const compareNum = compareAtPriceAoa.trim() ? Number(compareAtPriceAoa) : 0;
+    const commNum = Number(commissionRate);
+    const stockNum = Number(stock);
+
+    if (cleanTitle.length < VALIDATION_LIMITS.titleMin) {
+      setFeedback({ type: 'err', text: 'O título precisa de pelo menos 3 caracteres.' });
+      return;
+    }
+    if (cleanDesc.length < VALIDATION_LIMITS.descriptionMin) {
+      setFeedback({ type: 'err', text: 'A descrição precisa de pelo menos 10 caracteres.' });
+      return;
+    }
+    if (!Number.isFinite(priceNum) || priceNum <= 0 || priceNum > VALIDATION_LIMITS.priceMax) {
+      setFeedback({ type: 'err', text: 'Indica um preço válido em Kwanzas.' });
+      return;
+    }
+    if (
+      compareAtPriceAoa.trim() &&
+      (!Number.isFinite(compareNum) || compareNum < 0 || compareNum > VALIDATION_LIMITS.priceMax)
+    ) {
+      setFeedback({ type: 'err', text: 'Preço promocional de referência inválido.' });
+      return;
+    }
+    if (
+      !Number.isFinite(commNum) ||
+      commNum < VALIDATION_LIMITS.commissionMin ||
+      commNum > VALIDATION_LIMITS.commissionMax
+    ) {
+      setFeedback({ type: 'err', text: 'A comissão deve estar entre 1% e 60%.' });
+      return;
+    }
+
+    setSubmitting(true);
+
+    const basePayload = {
+      title: cleanTitle,
+      description: cleanDesc,
+      category,
+      productType,
+      priceAoa: Math.round(priceNum),
+      ...(compareNum > 0 ? { compareAtPriceAoa: Math.round(compareNum) } : {}),
+      commissionRate: Math.round(commNum),
+      stock: Math.max(0, Math.min(VALIDATION_LIMITS.stockMax, Math.round(stockNum || 0))),
+      sellerName: cleanSeller,
+      provinceOrigin: productType === 'digital' ? 'Digital · Instantâneo' : provinceOrigin,
+      ...(cleanImage ? { imageUrl: cleanImage } : {}),
+      svgVariant: productType === 'digital' ? 'playbook' : 'default',
+      featured: true,
+    };
+
+    if (editingId) {
+      try {
+        await updateDoc(doc(db, 'products', editingId), {
+          ...basePayload,
+          updatedAt: serverTimestamp(),
+        });
+        resetForm();
+        setFeedback({ type: 'ok', text: 'Artigo atualizado com sucesso no catálogo!' });
+        await onRefreshProducts();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `products/${editingId}`);
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    const newDocRef = doc(collection(db, 'products'));
+    const productId = sanitizeId(newDocRef.id);
+
+    try {
+      await setDoc(doc(db, 'products', productId), {
+        ...basePayload,
+        sellerId: user.uid,
+        status: 'active',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      resetForm();
+      setFeedback({
+        type: 'ok',
+        text: 'Produto publicado com sucesso no marketplace AngolaMarket!',
+      });
+      await onRefreshProducts();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `products/${productId}`);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleToggleStatus = async (product: Product) => {
+    if (!user) return;
+    const nextStatus = product.status === 'active' ? 'paused' : 'active';
+    try {
+      await updateDoc(doc(db, 'products', product.id), {
+        status: nextStatus,
+        updatedAt: serverTimestamp(),
+      });
+      await onRefreshProducts();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `products/${product.id}`);
+    }
+  };
+
+  const handleDelete = async (productId: string) => {
+    if (!user) return;
+    try {
+      await deleteDoc(doc(db, 'products', productId));
+      if (editingId === productId) {
+        resetForm();
+      }
+      await onRefreshProducts();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `products/${productId}`);
+    }
+  };
+
+  return (
+    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
+      <div className="border-b border-[#E7E5E0] pb-6">
+        <div className="text-xs font-semibold uppercase tracking-wider text-[#C2410C]">
+          Central do Vendedor & Dropshipping
+        </div>
+        <h1 className="font-display text-3xl font-bold text-[#14171F] mt-1">
+          Vender no AngolaMarket
+        </h1>
+        <p className="text-sm text-[#57534E] mt-1 max-w-2xl">
+          Publica produtos físicos ou infoprodutos digitais diretamente na base de dados, define a
+          comissão para afiliados e acompanha o teu ganho líquido em tempo real.
+        </p>
+      </div>
+
+      {!user ? (
+        <div className="bg-white border border-[#E7E5E0] rounded-xl p-10 text-center max-w-xl mx-auto space-y-4">
+          <Store className="w-10 h-10 text-[#C2410C] mx-auto" strokeWidth={1.6} />
+          <h2 className="font-display text-xl font-bold text-[#14171F]">
+            Abre a tua loja no AngolaMarket
+          </h2>
+          <p className="text-sm text-[#57534E] leading-relaxed">
+            Inicia sessão com a tua conta Google para publicar produtos, definir comissões para a
+            rede AngolaMarket Associados e gerir o teu stock em tempo real.
+          </p>
+          <button
+            type="button"
+            onClick={onRequireAuth}
+            className="px-6 py-3 rounded-lg bg-[#C2410C] text-white text-sm font-semibold hover:bg-[#9A3412] transition-colors cursor-pointer"
+          >
+            Entrar como Vendedor
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <form
+            onSubmit={handleSubmit}
+            className="lg:col-span-5 bg-white border border-[#E7E5E0] rounded-xl p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#F3F1EC]">
+              <div className="flex items-center gap-2">
+                <PackagePlus className="w-5 h-5 text-[#C2410C]" aria-hidden="true" />
+                <h2 className="font-display text-lg font-bold text-[#14171F]">
+                  {editingId ? 'Editar Produto' : 'Publicar Novo Produto'}
+                </h2>
+              </div>
+              {editingId && (
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#57534E] hover:text-[#14171F] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Cancelar edição</span>
+                </button>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#14171F] mb-1">
+                Nome do Produto
+              </label>
+              <input
+                type="text"
+                required
+                minLength={3}
+                maxLength={VALIDATION_LIMITS.titleMax}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Ex: Liquidificador Profissional 1200W"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5E0] text-sm focus:outline-none focus:border-[#C2410C]"
+              />
+            </div>
+
+            {/* Image Upload */}
+            <div>
+              <label className="block text-xs font-semibold text-[#14171F] mb-1.5">
+                Imagem do Produto
+              </label>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleImageFileChange}
+                className="sr-only"
+                id="seller-product-image-upload"
+              />
+
+              {imageUrl ? (
+                <div className="border border-[#E7E5E0] rounded-xl p-3 bg-[#FAF9F7] space-y-2.5">
+                  <div className="aspect-[4/3] w-full rounded-lg overflow-hidden bg-white border border-[#E7E5E0]">
+                    <img
+                      src={imageUrl}
+                      alt="Pré-visualização do produto"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="seller-product-image-upload"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E7E5E0] bg-white text-xs font-semibold text-[#14171F] hover:bg-[#F3F1EC] cursor-pointer"
+                    >
+                      <ImagePlus className="w-3.5 h-3.5" />
+                      <span>{uploadingImage ? 'A enviar...' : 'Trocar imagem'}</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImageUrl('');
+                        if (fileInputRef.current) fileInputRef.current.value = '';
+                      }}
+                      className="text-xs font-semibold text-rose-700 hover:underline cursor-pointer"
+                    >
+                      Remover
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <label
+                  htmlFor="seller-product-image-upload"
+                  className="flex flex-col items-center justify-center gap-2 border border-dashed border-[#D6D3CD] rounded-xl p-5 bg-[#FAF9F7] hover:border-[#C2410C] hover:bg-[#FFF7ED]/40 transition-colors cursor-pointer text-center"
+                >
+                  <ImagePlus className="w-6 h-6 text-[#C2410C]" strokeWidth={1.6} />
+                  <div className="text-xs font-semibold text-[#14171F]">
+                    {uploadingImage
+                      ? 'A otimizar e enviar imagem...'
+                      : 'Clica para carregar imagem do dispositivo'}
+                  </div>
+                  <div className="text-[11px] text-[#78716C]">JPEG, PNG ou WebP</div>
+                </label>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#14171F] mb-1">Categoria</label>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value as ProductCategory)}
+                  className="w-full px-3 py-2.5 rounded-lg border border-[#E7E5E0] text-sm bg-white focus:outline-none focus:border-[#C2410C]"
+                >
+                  {(Object.keys(CATEGORY_LABELS) as Array<ProductCategory | 'todos'>)
+                    .filter((k): k is ProductCategory => k !== 'todos')
+                    .map((cat) => (
+                      <option key={cat} value={cat}>
+                        {CATEGORY_LABELS[cat]}
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#14171F] mb-1">Formato</label>
+                <select
+                  value={productType}
+                  onChange={(e) => setProductType(e.target.value as ProductType)}
+                  className="w-full px-3 py-2.5 rounded-lg border border-[#E7E5E0] text-sm bg-white focus:outline-none focus:border-[#C2410C]"
+                >
+                  <option value="fisico">Produto Físico</option>
+                  <option value="digital">Produto Digital</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#14171F] mb-1">
+                  Preço de Venda (Kz)
+                </label>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  max={VALIDATION_LIMITS.priceMax}
+                  value={priceAoa}
+                  onChange={(e) => setPriceAoa(e.target.value)}
+                  placeholder="45000"
+                  className="w-full px-3 py-2.5 rounded-lg border border-[#E7E5E0] text-sm tabular-nums focus:outline-none focus:border-[#C2410C]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#14171F] mb-1">
+                  Preço Anterior (opcional)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={VALIDATION_LIMITS.priceMax}
+                  value={compareAtPriceAoa}
+                  onChange={(e) => setCompareAtPriceAoa(e.target.value)}
+                  placeholder="55000"
+                  className="w-full px-3 py-2.5 rounded-lg border border-[#E7E5E0] text-sm tabular-nums focus:outline-none focus:border-[#C2410C]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#14171F] mb-1">
+                  Comissão Afiliados (%)
+                </label>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  max={60}
+                  value={commissionRate}
+                  onChange={(e) => setCommissionRate(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-lg border border-[#E7E5E0] text-sm tabular-nums focus:outline-none focus:border-[#C2410C]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#14171F] mb-1">
+                  Stock Disponível
+                </label>
+                <input
+                  type="number"
+                  required
+                  min={0}
+                  max={VALIDATION_LIMITS.stockMax}
+                  value={stock}
+                  onChange={(e) => setStock(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-lg border border-[#E7E5E0] text-sm tabular-nums focus:outline-none focus:border-[#C2410C]"
+                />
+              </div>
+            </div>
+
+            {/* Real-Time Seller Earnings Calculator */}
+            <div className="rounded-xl border border-[#E7E5E0] bg-[#FAF9F7] p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E7E5E0]">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#14171F]">
+                  <Calculator className="w-4 h-4 text-[#C2410C]" aria-hidden="true" />
+                  <span>Calculadora de Ganhos em Tempo Real</span>
+                </div>
+                <span className="text-[11px] text-[#57534E] tabular-nums">
+                  Margem líquida: {sellerNetPercent}%
+                </span>
+              </div>
+
+              <div className="space-y-1.5 text-xs">
+                <div className="flex justify-between text-[#57534E]">
+                  <span>Preço ao cliente</span>
+                  <span className="font-semibold text-[#14171F] tabular-nums">
+                    {formatAoa(numericPrice)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-[#57534E]">
+                  <span>Taxa da plataforma ({PLATFORM_FEE_RATE}%)</span>
+                  <span className="text-rose-700 font-medium tabular-nums">
+                    - {formatAoa(platformFeeAoa)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-[#57534E]">
+                  <span>Comissão do afiliado ({numericCommission}%)</span>
+                  <span className="text-rose-700 font-medium tabular-nums">
+                    - {formatAoa(affiliateFeeAoa)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="pt-2.5 border-t border-[#E7E5E0] space-y-1">
+                <div className="flex items-baseline justify-between">
+                  <span className="text-xs font-semibold text-[#14171F]">
+                    Vendedor recebe (venda por afiliado)
+                  </span>
+                  <span className="font-display text-lg font-bold text-[#C2410C] tabular-nums">
+                    {formatAoa(sellerNetWithAffiliate)}
+                  </span>
+                </div>
+                <div className="flex items-baseline justify-between text-[11px] text-[#57534E]">
+                  <span>Venda direta (sem afiliado)</span>
+                  <span className="font-semibold text-[#14171F] tabular-nums">
+                    {formatAoa(sellerNetDirect)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#14171F] mb-1">
+                  Nome da Loja
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={VALIDATION_LIMITS.sellerNameMax}
+                  value={sellerName}
+                  onChange={(e) => setSellerName(e.target.value)}
+                  placeholder="Ex: Loja Maianga"
+                  className="w-full px-3 py-2.5 rounded-lg border border-[#E7E5E0] text-sm focus:outline-none focus:border-[#C2410C]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#14171F] mb-1">
+                  Província de Origem
+                </label>
+                <select
+                  value={provinceOrigin}
+                  disabled={productType === 'digital'}
+                  onChange={(e) => setProvinceOrigin(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-lg border border-[#E7E5E0] text-sm bg-white disabled:bg-[#F3F1EC] focus:outline-none focus:border-[#C2410C]"
+                >
+                  {ANGOLA_PROVINCES.map((prov) => (
+                    <option key={prov} value={prov}>
+                      {prov}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#14171F] mb-1">Descrição</label>
+              <textarea
+                rows={3}
+                required
+                minLength={10}
+                maxLength={VALIDATION_LIMITS.descriptionMax}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Especificações, garantia, tempo de entrega e detalhes para o cliente..."
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5E0] text-sm focus:outline-none focus:border-[#C2410C]"
+              />
+            </div>
+
+            {feedback && (
+              <div
+                className={`text-xs rounded-lg p-3 border ${
+                  feedback.type === 'ok'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-rose-50 border-rose-200 text-rose-800'
+                }`}
+              >
+                {feedback.text}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting || uploadingImage}
+              className="w-full py-3 rounded-lg bg-[#C2410C] text-white text-sm font-semibold hover:bg-[#9A3412] disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              {submitting
+                ? 'A guardar...'
+                : uploadingImage
+                  ? 'A aguardar imagem...'
+                  : editingId
+                    ? 'Guardar Alterações'
+                    : 'Publicar no Catálogo'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 bg-white border border-[#E7E5E0] rounded-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-[#E7E5E0] flex items-center justify-between">
+              <h2 className="font-display text-lg font-bold text-[#14171F]">
+                Os Meus Anúncios ({sellerProducts.length})
+              </h2>
+            </div>
+
+            {sellerProducts.length === 0 ? (
+              <div className="p-10 text-center text-sm text-[#57534E]">
+                Ainda não publicaste nenhum artigo com esta conta. Usa o formulário ao lado para
+                lançar o teu primeiro produto no catálogo real.
+              </div>
+            ) : (
+              <div className="divide-y divide-[#E7E5E0]">
+                {sellerProducts.map((item) => {
+                  const netReceive = Math.round(
+                    item.priceAoa * ((100 - PLATFORM_FEE_RATE - item.commissionRate) / 100)
+                  );
+                  return (
+                    <div
+                      key={item.id}
+                      className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 text-xs text-[#57534E]">
+                          <span>{CATEGORY_LABELS[item.category]}</span>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={
+                              item.status === 'active'
+                                ? 'text-emerald-700 font-semibold'
+                                : 'text-amber-700 font-semibold'
+                            }
+                          >
+                            {item.status === 'active' ? 'Ativo' : 'Pausado'}
+                          </span>
+                        </div>
+                        <div className="text-sm font-semibold text-[#14171F] truncate mt-0.5">
+                          {item.title}
+                        </div>
+                        <div className="text-xs text-[#57534E] tabular-nums mt-0.5">
+                          {formatAoa(item.priceAoa)} · Líquido c/ afiliado:{' '}
+                          <strong className="text-[#14171F]">{formatAoa(netReceive)}</strong> ·
+                          Stock: {item.stock}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => startEditing(item)}
+                          aria-label={`Editar ${item.title}`}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E7E5E0] text-xs font-semibold text-[#14171F] hover:bg-[#FAF9F7] cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>Editar</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleStatus(item)}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E7E5E0] text-xs font-semibold text-[#14171F] hover:bg-[#FAF9F7] cursor-pointer"
+                        >
+                          {item.status === 'active' ? (
+                            <>
+                              <PauseCircle className="w-3.5 h-3.5" />
+                              <span>Pausar</span>
+                            </>
+                          ) : (
+                            <>
+                              <PlayCircle className="w-3.5 h-3.5" />
+                              <span>Ativar</span>
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(item.id)}
+                          aria-label={`Remover ${item.title}`}
+                          className="p-2 rounded-lg border border-[#E7E5E0] text-[#78716C] hover:text-rose-700 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

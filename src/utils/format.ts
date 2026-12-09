@@ -1,0 +1,87 @@
+import type { OrderStatus, PaymentMethod, ProductCategory } from '../types';
+
+export function formatAoa(amount: number): string {
+  return (
+    new Intl.NumberFormat('pt-AO', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0,
+    }).format(Math.round(amount)) + ' Kz'
+  );
+}
+
+export const CATEGORY_LABELS: Record<ProductCategory | 'todos', string> = {
+  todos: 'Todos os Artigos',
+  eletronicos: 'Electrónicos',
+  eletrodomesticos: 'Electrodomésticos',
+  moda: 'Moda & Calçado',
+  beleza: 'Beleza & Cuidado',
+  casa: 'Casa & Cozinha',
+  cursos_digitais: 'AngolaMarket Academy',
+};
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, { name: string; subtitle: string }> = {
+  multicaixa_express: {
+    name: 'Multicaixa Express',
+    subtitle: 'Confirmação imediata no telemóvel via MCX Express',
+  },
+  paypay: {
+    name: 'PayPay AO',
+    subtitle: 'Pagamento rápido com carteira digital PayPay',
+  },
+  referencia: {
+    name: 'Pagamento por Referência',
+    subtitle: 'Entidade 00412 · Válido em qualquer ATM ou Internet Banking',
+  },
+  entrega: {
+    name: 'Pagamento na Entrega',
+    subtitle: 'TPA móvel ou numerário à receção (Luanda e Benguela)',
+  },
+};
+
+export const ORDER_STATUS_LABELS: Record<OrderStatus, { label: string; tone: string }> = {
+  pending: { label: 'Aguarda Pagamento', tone: 'text-amber-800 bg-amber-50 border-amber-200' },
+  paid: { label: 'Pagamento Confirmado', tone: 'text-emerald-800 bg-emerald-50 border-emerald-200' },
+  preparing: { label: 'Em Preparação', tone: 'text-sky-800 bg-sky-50 border-sky-200' },
+  shipped: { label: 'Em Rota de Entrega', tone: 'text-indigo-800 bg-indigo-50 border-indigo-200' },
+  delivered: { label: 'Entregue', tone: 'text-emerald-900 bg-emerald-100 border-emerald-300' },
+  cancelled: { label: 'Cancelado', tone: 'text-rose-800 bg-rose-50 border-rose-200' },
+};
+
+export const ANGOLA_PROVINCES = [
+  'Luanda',
+  'Benguela',
+  'Huambo',
+  'Huíla',
+  'Cabinda',
+  'Namibe',
+  'Cuanza Sul',
+  'Malanje',
+  'Uíge',
+  'Zaire',
+  'Bengo',
+  'Bié',
+  'Cunene',
+  'Lunda Sul',
+  'Lunda Norte',
+  'Moxico',
+  'Cuando Cubango',
+  'Cuanza Norte',
+] as const;
+
+export function sanitizeId(raw: string): string {
+  return raw
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 120);
+}
+
+export function generateAffiliateCode(displayName: string, uid: string): string {
+  const cleanName = displayName
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toUpperCase()
+    .slice(0, 6);
+  const suffix = uid.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4);
+  return `KIK${cleanName || 'USER'}${suffix || '2026'}`.slice(0, 16);
+}

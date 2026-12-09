@@ -1,0 +1,350 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'paulinoarmando62@gmail.com'
+      );
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'affiliateCode', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'affiliateCode', 'storeName', 'createdAt', 'updatedAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80
+        && data.role in ['buyer', 'seller', 'affiliate']
+        && data.affiliateCode is string && data.affiliateCode.size() >= 4 && data.affiliateCode.size() <= 32
+        && data.affiliateCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && (!('storeName' in data) || (data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 80))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phone', 'province', 'address', 'iban', 'updatedAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && (!('province' in data) || (data.province is string && data.province.size() <= 60))
+        && (!('address' in data) || (data.address is string && data.address.size() <= 240))
+        && (!('iban' in data) || (data.iban is string && data.iban.size() <= 40))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+          'title', 'description', 'category', 'productType', 'priceAoa',
+          'commissionRate', 'stock', 'sellerId', 'sellerName', 'provinceOrigin',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'description', 'category', 'productType', 'priceAoa',
+          'compareAtPriceAoa', 'commissionRate', 'stock', 'sellerId', 'sellerName',
+          'provinceOrigin', 'imageUrl', 'svgVariant', 'featured', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 1600
+        && data.category in ['eletronicos', 'eletrodomesticos', 'moda', 'beleza', 'casa', 'cursos_digitais']
+        && data.productType in ['fisico', 'digital']
+        && data.priceAoa is number && data.priceAoa > 0 && data.priceAoa <= 50000000
+        && (!('compareAtPriceAoa' in data) || (data.compareAtPriceAoa is number && data.compareAtPriceAoa >= 0 && data.compareAtPriceAoa <= 50000000))
+        && data.commissionRate is number && data.commissionRate >= 1 && data.commissionRate <= 60
+        && data.stock is number && data.stock >= 0 && data.stock <= 100000
+        && data.sellerId is string && isValidId(data.sellerId)
+        && data.sellerName is string && data.sellerName.size() >= 2 && data.sellerName.size() <= 80
+        && data.provinceOrigin is string && data.provinceOrigin.size() >= 2 && data.provinceOrigin.size() <= 60
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 300))
+        && (!('svgVariant' in data) || (data.svgVariant is string && data.svgVariant.size() <= 40))
+        && (!('featured' in data) || data.featured is bool)
+        && data.status in ['active', 'paused']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'orderCode', 'buyerId', 'buyerName', 'buyerPhone', 'province',
+          'deliveryAddress', 'paymentMethod', 'status', 'subtotalAoa',
+          'shippingAoa', 'totalAoa', 'itemsCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderCode', 'buyerId', 'buyerName', 'buyerPhone', 'province',
+          'deliveryAddress', 'paymentMethod', 'paymentReference', 'status',
+          'subtotalAoa', 'shippingAoa', 'totalAoa', 'itemsCount',
+          'affiliateCode', 'createdAt', 'updatedAt'
+        ])
+        && data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 32
+        && data.orderCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.buyerId is string && isValidId(data.buyerId)
+        && data.buyerName is string && data.buyerName.size() >= 2 && data.buyerName.size() <= 80
+        && data.buyerPhone is string && data.buyerPhone.size() >= 6 && data.buyerPhone.size() <= 30
+        && data.province is string && data.province.size() >= 2 && data.province.size() <= 60
+        && data.deliveryAddress is string && data.deliveryAddress.size() >= 4 && data.deliveryAddress.size() <= 240
+        && data.paymentMethod in ['multicaixa_express', 'paypay', 'referencia', 'entrega']
+        && (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 64))
+        && data.status in ['pending', 'paid', 'preparing', 'shipped', 'delivered', 'cancelled']
+        && data.subtotalAoa is number && data.subtotalAoa > 0 && data.subtotalAoa <= 100000000
+        && data.shippingAoa is number && data.shippingAoa >= 0 && data.shippingAoa <= 500000
+        && data.totalAoa is number && data.totalAoa > 0 && data.totalAoa <= 100500000
+        && data.itemsCount is number && data.itemsCount >= 1 && data.itemsCount <= 100
+        && (!('affiliateCode' in data) || (data.affiliateCode is string && data.affiliateCode.size() <= 32))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrderItem(data) {
+      return data.keys().hasAll([
+          'orderId', 'buyerId', 'productId', 'title', 'productType',
+          'unitPriceAoa', 'quantity', 'lineTotalAoa', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'orderId', 'buyerId', 'productId', 'title', 'productType',
+          'unitPriceAoa', 'quantity', 'lineTotalAoa', 'createdAt'
+        ])
+        && data.orderId is string && isValidId(data.orderId)
+        && data.buyerId is string && isValidId(data.buyerId)
+        && data.productId is string && isValidId(data.productId)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.productType in ['fisico', 'digital']
+        && data.unitPriceAoa is number && data.unitPriceAoa > 0 && data.unitPriceAoa <= 50000000
+        && data.quantity is number && data.quantity >= 1 && data.quantity <= 99
+        && data.lineTotalAoa is number && data.lineTotalAoa > 0 && data.lineTotalAoa <= 100000000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAffiliateLink(data) {
+      return data.keys().hasAll([
+          'affiliateUid', 'affiliateCode', 'productId', 'productTitle',
+          'priceAoa', 'commissionRate', 'clicks', 'conversions', 'earningsAoa',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'affiliateUid', 'affiliateCode', 'productId', 'productTitle',
+          'priceAoa', 'commissionRate', 'clicks', 'conversions', 'earningsAoa',
+          'createdAt', 'updatedAt'
+        ])
+        && data.affiliateUid is string && isValidId(data.affiliateUid)
+        && data.affiliateCode is string && data.affiliateCode.size() >= 4 && data.affiliateCode.size() <= 32
+        && data.affiliateCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.productId is string && isValidId(data.productId)
+        && data.productTitle is string && data.productTitle.size() >= 2 && data.productTitle.size() <= 120
+        && data.priceAoa is number && data.priceAoa > 0 && data.priceAoa <= 50000000
+        && data.commissionRate is number && data.commissionRate >= 1 && data.commissionRate <= 60
+        && data.clicks is number && data.clicks >= 0 && data.clicks <= 10000000
+        && data.conversions is number && data.conversions >= 0 && data.conversions <= 1000000
+        && data.earningsAoa is number && data.earningsAoa >= 0 && data.earningsAoa <= 500000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Health check document (read-only public probe)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Public User Profiles (zero PII)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && (isOwner(userId) || isAdmin())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'storeName', 'updatedAt']);
+      allow delete: if isAdmin();
+
+      // Split Private PII Subcollection
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isVerifiedUser()
+          && isValidId(userId) && isValidId(docId)
+          && isOwner(userId)
+          && isValidUserPrivateInfo(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(userId) && isValidId(docId)
+          && isValidUserPrivateInfo(incoming())
+          && (isOwner(userId) || isAdmin())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'province', 'address', 'iban', 'updatedAt']);
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+    }
+
+    // Marketplace Products (Publicly browsable when active; seller-owned writes)
+    match /products/{productId} {
+      allow get: if isValidId(productId) && (
+        existing().status == 'active' ||
+        (isSignedIn() && existing().sellerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if existing().status == 'active'
+        || (isSignedIn() && existing().sellerId == request.auth.uid)
+        || isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(productId)
+        && isValidProduct(incoming())
+        && incoming().sellerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(productId)
+        && isValidProduct(incoming())
+        && (existing().sellerId == request.auth.uid || isAdmin())
+        && incoming().sellerId == existing().sellerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'description', 'category', 'productType', 'priceAoa',
+            'compareAtPriceAoa', 'commissionRate', 'stock', 'sellerName',
+            'provinceOrigin', 'imageUrl', 'svgVariant', 'featured', 'status',
+            'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(productId)
+        && (existing().sellerId == request.auth.uid || isAdmin());
+    }
+
+    // Customer Orders (Strictly owner or admin)
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (existing().buyerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().buyerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().buyerId == request.auth.uid
+        && incoming().status in ['pending', 'paid']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().buyerId == existing().buyerId
+        && incoming().orderCode == existing().orderCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().buyerId == request.auth.uid
+            && !(existing().status in ['delivered', 'cancelled'])
+            && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin();
+
+      // Order Line Items (Master Gate checks parent /orders/{orderId})
+      match /items/{itemId} {
+        allow get: if isValidId(orderId) && isValidId(itemId) && isSignedIn() && (
+          get(/databases/$(database)/documents/orders/$(orderId)).data.buyerId == request.auth.uid || isAdmin()
+        );
+        allow list: if isValidId(orderId) && isSignedIn() && (
+          get(/databases/$(database)/documents/orders/$(orderId)).data.buyerId == request.auth.uid || isAdmin()
+        );
+        allow create: if isVerifiedUser()
+          && isValidId(orderId) && isValidId(itemId)
+          && isValidOrderItem(incoming())
+          && incoming().orderId == orderId
+          && incoming().buyerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/orders/$(orderId))
+          && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.buyerId == request.auth.uid;
+        allow update: if isAdmin();
+        allow delete: if isAdmin();
+      }
+    }
+
+    // Kikolo Associados Affiliate Tracking Links
+    match /affiliateLinks/{linkId} {
+      allow get: if isValidId(linkId) && isSignedIn() && (existing().affiliateUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().affiliateUid == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(linkId)
+        && isValidAffiliateLink(incoming())
+        && incoming().affiliateUid == request.auth.uid
+        && incoming().clicks == 0
+        && incoming().conversions == 0
+        && incoming().earningsAoa == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/products/$(incoming().productId));
+      allow update: if isVerifiedUser()
+        && isValidId(linkId)
+        && isValidAffiliateLink(incoming())
+        && incoming().affiliateUid == existing().affiliateUid
+        && incoming().productId == existing().productId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().affiliateUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['clicks', 'updatedAt'])
+            && incoming().clicks == existing().clicks + 1
+          )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(linkId)
+        && (existing().affiliateUid == request.auth.uid || isAdmin());
+    }
+
+    // Admin registry (read-only from client; managed in console)
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isOwner(adminId);
+    }
+  }
+}

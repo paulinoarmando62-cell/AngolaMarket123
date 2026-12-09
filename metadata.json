@@ -1,0 +1,6 @@
+{
+  "name": "Kikolo Online",
+  "description": "Marketplace angolano para comprar e vender produtos físicos e digitais com Multicaixa Express, PayPay e Programa de Afiliados.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
