@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Public storefront profile for a Kikolo Online buyer, seller, or affiliate.",
+      "description": "Public storefront profile for an AngolaMarket buyer, seller, or affiliate.",
       "type": "object",
       "properties": {
         "uid": {
@@ -44,7 +44,7 @@
     },
     "UserPrivateInfo": {
       "title": "UserPrivateInfo",
-      "description": "Isolated private PII and payout info for a Kikolo Online user.",
+      "description": "Isolated private PII and payout info for an AngolaMarket user.",
       "type": "object",
       "properties": {
         "uid": {
@@ -83,7 +83,7 @@
     },
     "Product": {
       "title": "Product",
-      "description": "Physical or digital marketplace listing on Kikolo Online.",
+      "description": "Physical or digital marketplace listing on AngolaMarket.",
       "type": "object",
       "properties": {
         "title": {
@@ -136,6 +136,10 @@
           "type": "string",
           "maxLength": 300
         },
+        "imageUrls": {
+          "type": "array",
+          "description": "Up to 3 product image URLs."
+        },
         "svgVariant": {
           "type": "string",
           "maxLength": 40
@@ -174,7 +178,7 @@
     },
     "Order": {
       "title": "Order",
-      "description": "Customer order placed on Kikolo Online with local Angolan payment method.",
+      "description": "Customer order placed on AngolaMarket with local Angolan payment method.",
       "type": "object",
       "properties": {
         "orderCode": {
@@ -323,7 +327,7 @@
     },
     "AffiliateLink": {
       "title": "AffiliateLink",
-      "description": "Tracked affiliate promotion link for Kikolo Associados.",
+      "description": "Tracked affiliate promotion link for AngolaMarket Associados.",
       "type": "object",
       "properties": {
         "affiliateUid": {
@@ -386,6 +390,138 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Wallet": {
+      "title": "Wallet",
+      "description": "Seller and affiliate earnings wallet for withdrawals.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sellerBalanceAoa": {
+          "type": "number"
+        },
+        "affiliateBalanceAoa": {
+          "type": "number"
+        },
+        "totalWithdrawnAoa": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "sellerBalanceAoa", "affiliateBalanceAoa", "totalWithdrawnAoa", "updatedAt"]
+    },
+    "Withdrawal": {
+      "title": "Withdrawal",
+      "description": "Payout withdrawal request submitted by a seller or affiliate.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "amountAoa": {
+          "type": "number"
+        },
+        "method": {
+          "type": "string",
+          "enum": ["iban", "multicaixa_express", "paypay"]
+        },
+        "destination": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "paid", "cancelled"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "userName",
+        "amountAoa",
+        "method",
+        "destination",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProductReview": {
+      "title": "ProductReview",
+      "description": "Buyer star rating and comment on a marketplace product.",
+      "type": "object",
+      "properties": {
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "rating": {
+          "type": "number"
+        },
+        "comment": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "productId",
+        "authorId",
+        "authorName",
+        "rating",
+        "comment",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -401,6 +537,10 @@
       "schema": { "$ref": "#/entities/Product" },
       "description": "Catalog of physical and digital marketplace listings."
     },
+    "/products/{productId}/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ProductReview" },
+      "description": "Buyer star ratings and comments for a specific product."
+    },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },
       "description": "Customer orders with delivery and payment method info."
@@ -411,7 +551,15 @@
     },
     "/affiliateLinks/{linkId}": {
       "schema": { "$ref": "#/entities/AffiliateLink" },
-      "description": "Affiliate tracking links created by Kikolo Associados."
+      "description": "Affiliate tracking links created by AngolaMarket Associados."
+    },
+    "/wallets/{userId}": {
+      "schema": { "$ref": "#/entities/Wallet" },
+      "description": "Seller and affiliate wallet balances."
+    },
+    "/withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/Withdrawal" },
+      "description": "Payout withdrawal requests."
     }
   }
 }

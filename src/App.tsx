@@ -22,6 +22,7 @@ import { OrdersAndAccountView } from './components/OrdersAndAccountView';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { SellerStudio } from './components/SellerStudio';
+import { WalletView } from './components/WalletView';
 import { HERO_IMAGE_URL } from './data/catalog';
 import { auth, db, googleProvider, handleFirestoreError, isAdminUser, OperationType } from './firebase';
 import type {
@@ -33,10 +34,12 @@ import type {
   ProductType,
   UserPrivateInfo,
   UserProfile,
+  WalletRecord,
+  WithdrawalRecord,
 } from './types';
 import { CATEGORY_LABELS, generateAffiliateCode, sanitizeId } from './utils/format';
 
-type ActiveTab = 'catalog' | 'academy' | 'affiliates' | 'seller' | 'account' | 'admin';
+type ActiveTab = 'catalog' | 'academy' | 'affiliates' | 'seller' | 'wallet' | 'account' | 'admin';
 type SortMode = 'featured' | 'price_asc' | 'commission_desc';
 
 const CART_STORAGE_KEY = 'angolamarket_cart_v1';
@@ -72,9 +75,11 @@ function AngolaMarketPlatform() {
     }
   });
 
-  // Orders & Affiliates
+  // Orders, Affiliates & Wallet
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [affiliateLinks, setAffiliateLinks] = useState<AffiliateLinkRecord[]>([]);
+  const [wallet, setWallet] = useState<WalletRecord | null>(null);
+  const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>([]);
   const [referralCodeParam, setReferralCodeParam] = useState('');
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -196,6 +201,32 @@ function AngolaMarketPlatform() {
           ...(d.data() as Omit<AffiliateLinkRecord, 'id'>),
         }))
       );
+
+      const walletRef = doc(db, 'wallets', uid);
+      const walletSnap = await getDoc(walletRef);
+      if (walletSnap.exists()) {
+        setWallet(walletSnap.data() as WalletRecord);
+      } else {
+        setWallet({
+          uid,
+          sellerBalanceAoa: 0,
+          affiliateBalanceAoa: 0,
+          totalWithdrawnAoa: 0,
+        });
+      }
+
+      const withdrawalsQ = query(
+        collection(db, 'withdrawals'),
+        where('uid', '==', uid),
+        limit(50)
+      );
+      const withdrawalsSnap = await getDocs(withdrawalsQ);
+      setWithdrawals(
+        withdrawalsSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<WithdrawalRecord, 'id'>),
+        }))
+      );
     } catch (err) {
       handleFirestoreError(err, OperationType.GET, `users/${uid}`);
     }
@@ -217,6 +248,8 @@ function AngolaMarketPlatform() {
         setSellerProducts([]);
         setOrders([]);
         setAffiliateLinks([]);
+        setWallet(null);
+        setWithdrawals([]);
       }
     });
     return unsub;
@@ -366,51 +399,45 @@ function AngolaMarketPlatform() {
   const hasFiltersActive =
     searchQuery.trim().length > 0 || selectedCategory !== 'todos' || typeFilter !== 'todos';
 
+  const BRAND_LOGO_URL = '/assets/aistudio/Gemini_Generated_Image_ej3ukjej3ukjej3u_b218171c.jpeg';
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF9F7] text-[#14171F]">
-      {/* Top Bar: 3-Zone Contract */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-[#E7E5E0]">
+    <div className="min-h-screen flex flex-col bg-[#F5F8FF] text-[#0F1E3D]">
+      {/* Top Bar: Royal Blue & Crisp White */}
+      <header className="sticky top-0 z-40 bg-[#0B4FD9] text-white border-b border-[#083BA8] shadow-sm">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
           <button
             type="button"
             onClick={() => navigateTo('catalog')}
-            className="font-display text-xl font-bold tracking-tight text-[#14171F] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C] rounded"
+            className="inline-flex items-center gap-2.5 font-display text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-lg"
           >
-            AngolaMarket
+            <img
+              src={BRAND_LOGO_URL}
+              alt="Logótipo AngolaMarket"
+              className="w-9 h-9 rounded-lg object-cover border border-white/25 shadow-xs"
+            />
+            <span>AngolaMarket</span>
           </button>
 
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#57534E]">
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-white/85">
             <button
               type="button"
               onClick={() => navigateTo('catalog')}
               className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
                 activeTab === 'catalog'
-                  ? 'border-[#C2410C] text-[#14171F] font-semibold'
-                  : 'border-transparent hover:text-[#14171F]'
+                  ? 'border-white text-white font-semibold'
+                  : 'border-transparent hover:text-white'
               }`}
             >
               Catálogo
             </button>
-            {!adminAuthorized && (
-              <button
-                type="button"
-                onClick={() => navigateTo('academy')}
-                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                  activeTab === 'academy'
-                    ? 'border-[#C2410C] text-[#14171F] font-semibold'
-                    : 'border-transparent hover:text-[#14171F]'
-                }`}
-              >
-                Academy
-              </button>
-            )}
             <button
               type="button"
               onClick={() => navigateTo('affiliates')}
               className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
                 activeTab === 'affiliates'
-                  ? 'border-[#C2410C] text-[#14171F] font-semibold'
-                  : 'border-transparent hover:text-[#14171F]'
+                  ? 'border-white text-white font-semibold'
+                  : 'border-transparent hover:text-white'
               }`}
             >
               Afiliados
@@ -420,11 +447,22 @@ function AngolaMarketPlatform() {
               onClick={() => navigateTo('seller')}
               className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
                 activeTab === 'seller'
-                  ? 'border-[#C2410C] text-[#14171F] font-semibold'
-                  : 'border-transparent hover:text-[#14171F]'
+                  ? 'border-white text-white font-semibold'
+                  : 'border-transparent hover:text-white'
               }`}
             >
               Vender
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('wallet')}
+              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                activeTab === 'wallet'
+                  ? 'border-white text-white font-semibold'
+                  : 'border-transparent hover:text-white'
+              }`}
+            >
+              Carteira
             </button>
             {adminAuthorized && (
               <button
@@ -432,8 +470,8 @@ function AngolaMarketPlatform() {
                 onClick={() => navigateTo('admin')}
                 className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
                   activeTab === 'admin'
-                    ? 'border-[#C2410C] text-[#14171F] font-semibold'
-                    : 'border-transparent hover:text-[#14171F]'
+                    ? 'border-white text-white font-semibold'
+                    : 'border-transparent hover:text-white'
                 }`}
               >
                 Admin
@@ -444,8 +482,8 @@ function AngolaMarketPlatform() {
               onClick={() => navigateTo('account')}
               className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
                 activeTab === 'account'
-                  ? 'border-[#C2410C] text-[#14171F] font-semibold'
-                  : 'border-transparent hover:text-[#14171F]'
+                  ? 'border-white text-white font-semibold'
+                    : 'border-transparent hover:text-white'
               }`}
             >
               {authReady && user
@@ -458,7 +496,7 @@ function AngolaMarketPlatform() {
             <button
               type="button"
               onClick={() => setCartOpen(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#14171F] text-white text-xs font-semibold hover:bg-[#C2410C] transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white text-[#0B4FD9] text-xs font-semibold hover:bg-[#EFF4FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px] shadow-xs"
             >
               <ShoppingBag className="w-4 h-4" aria-hidden="true" />
               <span className="tabular-nums">Carrinho ({cartCount})</span>
@@ -468,7 +506,7 @@ function AngolaMarketPlatform() {
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
               aria-label="Abrir menu"
-              className="md:hidden p-2 rounded-lg border border-[#E7E5E0] text-[#14171F] cursor-pointer"
+              className="md:hidden p-2 rounded-lg border border-white/25 text-white hover:bg-white/10 cursor-pointer"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -476,13 +514,14 @@ function AngolaMarketPlatform() {
         </div>
 
         {mobileMenuOpen && (
-          <div className="md:hidden border-t border-[#E7E5E0] bg-white px-4 py-3 space-y-1">
+          <div className="md:hidden border-t border-[#D9E2F3] bg-white px-4 py-3 space-y-1 text-[#0F1E3D]">
             {(
               [
                 ['catalog', 'Catálogo'],
                 ['academy', 'AngolaMarket Academy'],
                 ['affiliates', 'Afiliados'],
                 ['seller', 'Vender'],
+                ['wallet', 'Carteira'],
                 ...(adminAuthorized ? ([['admin', 'Painel Admin']] as Array<[ActiveTab, string]>) : []),
                 ['account', user ? 'Meus Pedidos & Conta' : 'Entrar'],
               ] as Array<[ActiveTab, string]>
@@ -493,8 +532,8 @@ function AngolaMarketPlatform() {
                 onClick={() => navigateTo(tab)}
                 className={`block w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium ${
                   activeTab === tab
-                    ? 'bg-[#FFF7ED] text-[#C2410C] font-semibold'
-                    : 'text-[#14171F]'
+                    ? 'bg-[#EFF4FF] text-[#0B4FD9] font-semibold'
+                    : 'text-[#0F1E3D]'
                 }`}
               >
                 {label}
@@ -508,17 +547,17 @@ function AngolaMarketPlatform() {
         {(activeTab === 'catalog' || activeTab === 'academy') && (
           <>
             {activeTab === 'catalog' ? (
-              <section className="bg-white border-b border-[#E7E5E0]">
+              <section className="bg-white border-b border-[#D9E2F3]">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-14">
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
                     <div className="lg:col-span-6 flex flex-col justify-center space-y-5">
-                      <div className="text-xs font-semibold uppercase tracking-wider text-[#C2410C]">
+                      <div className="text-xs font-semibold uppercase tracking-wider text-[#0B4FD9]">
                         Marketplace de Angola · Produtos Físicos e Digitais
                       </div>
-                      <h1 className="font-display text-3xl sm:text-5xl font-bold text-[#14171F] leading-[1.08] tracking-tight [text-wrap:balance]">
+                      <h1 className="font-display text-3xl sm:text-5xl font-bold text-[#0F1E3D] leading-[1.08] tracking-tight [text-wrap:balance]">
                         Compra, vende e lucra com comissões em Kwanzas.
                       </h1>
-                      <p className="text-base text-[#57534E] leading-relaxed max-w-xl">
+                      <p className="text-base text-[#475569] leading-relaxed max-w-xl">
                         Encontra eletrónicos, electrodomésticos, moda e cursos digitais da
                         AngolaMarket Academy com pagamento seguro por Multicaixa Express, PayPay e
                         Referência Bancária.
@@ -526,7 +565,7 @@ function AngolaMarketPlatform() {
                       <div className="pt-2 flex flex-wrap items-center gap-4">
                         <a
                           href="#catalogo-grid"
-                          className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[#C2410C] text-white text-sm font-semibold hover:bg-[#9A3412] transition-colors whitespace-nowrap min-h-[44px]"
+                          className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] transition-colors whitespace-nowrap min-h-[44px]"
                         >
                           <span>Explorar Produtos</span>
                           <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -534,7 +573,7 @@ function AngolaMarketPlatform() {
                         <button
                           type="button"
                           onClick={() => navigateTo('seller')}
-                          className="text-sm font-semibold text-[#14171F] hover:text-[#C2410C] transition-colors whitespace-nowrap cursor-pointer py-2"
+                          className="text-sm font-semibold text-[#0F1E3D] hover:text-[#0B4FD9] transition-colors whitespace-nowrap cursor-pointer py-2"
                         >
                           Publicar Produto →
                         </button>
@@ -542,7 +581,7 @@ function AngolaMarketPlatform() {
                     </div>
 
                     <div className="lg:col-span-6">
-                      <div className="w-full h-full min-h-[260px] lg:min-h-[380px] rounded-2xl overflow-hidden border border-[#E7E5E0] bg-[#F3F1EC]">
+                      <div className="w-full h-full min-h-[260px] lg:min-h-[380px] rounded-2xl overflow-hidden border border-[#D9E2F3] bg-[#EFF4FF]">
                         {!heroImgFailed ? (
                           <img
                             src={HERO_IMAGE_URL}
@@ -552,46 +591,49 @@ function AngolaMarketPlatform() {
                             className="w-full h-full object-cover"
                           />
                         ) : (
-                          <div className="w-full h-full flex items-center justify-center p-8 text-center">
-                            <span className="font-display text-2xl font-bold text-[#14171F]">
-                              AngolaMarket
-                            </span>
+                          <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center bg-[#0B4FD9] text-white gap-3">
+                            <img
+                              src={BRAND_LOGO_URL}
+                              alt="AngolaMarket"
+                              className="w-20 h-20 rounded-2xl object-cover border border-white/25"
+                            />
+                            <span className="font-display text-2xl font-bold">AngolaMarket</span>
                           </div>
                         )}
                       </div>
                     </div>
                   </div>
 
-                  <div className="mt-10 pt-8 border-t border-[#E7E5E0] grid grid-cols-2 lg:grid-cols-4 gap-6">
+                  <div className="mt-10 pt-8 border-t border-[#D9E2F3] grid grid-cols-2 lg:grid-cols-4 gap-6">
                     <div>
-                      <div className="text-sm font-semibold text-[#14171F]">
+                      <div className="text-sm font-semibold text-[#0F1E3D]">
                         Multicaixa Express & PayPay
                       </div>
-                      <div className="text-xs text-[#57534E] mt-1">
+                      <div className="text-xs text-[#475569] mt-1">
                         Pagamentos locais instantâneos e referência EMIS
                       </div>
                     </div>
                     <div>
-                      <div className="text-sm font-semibold text-[#14171F]">
+                      <div className="text-sm font-semibold text-[#0F1E3D]">
                         Entrega em 18 Províncias
                       </div>
-                      <div className="text-xs text-[#57534E] mt-1">
+                      <div className="text-xs text-[#475569] mt-1">
                         Envios em 24–48h em Luanda e rede nacional
                       </div>
                     </div>
                     <div>
-                      <div className="text-sm font-semibold text-[#14171F]">
+                      <div className="text-sm font-semibold text-[#0F1E3D]">
                         AngolaMarket Associados
                       </div>
-                      <div className="text-xs text-[#57534E] mt-1">
+                      <div className="text-xs text-[#475569] mt-1">
                         Comissões definidas por cada vendedor por venda
                       </div>
                     </div>
                     <div>
-                      <div className="text-sm font-semibold text-[#14171F]">
+                      <div className="text-sm font-semibold text-[#0F1E3D]">
                         Dropshipping & Vendedores
                       </div>
-                      <div className="text-xs text-[#57534E] mt-1">
+                      <div className="text-xs text-[#475569] mt-1">
                         Publica produtos físicos ou cursos digitais em minutos
                       </div>
                     </div>
@@ -599,16 +641,16 @@ function AngolaMarketPlatform() {
                 </div>
               </section>
             ) : (
-              <section className="bg-[#14171F] text-white border-b border-[#272B36]">
+              <section className="bg-[#0B2252] text-white border-b border-[#163470]">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 flex flex-col md:flex-row md:items-end justify-between gap-6">
                   <div className="space-y-3 max-w-2xl">
-                    <div className="text-xs font-semibold uppercase tracking-wider text-[#F97316]">
+                    <div className="text-xs font-semibold uppercase tracking-wider text-[#60A5FA]">
                       AngolaMarket Academy · Produtos Digitais
                     </div>
                     <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight [text-wrap:balance]">
                       Formações e playbooks práticos de comércio digital em Angola.
                     </h1>
-                    <p className="text-sm text-white/75 leading-relaxed">
+                    <p className="text-sm text-white/80 leading-relaxed">
                       Acesso imediato após pagamento. Cursos e materiais digitais publicados por
                       criadores e lojas verificadas no AngolaMarket.
                     </p>
@@ -621,7 +663,7 @@ function AngolaMarketPlatform() {
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="relative flex-1 max-w-md">
                   <Search
-                    className="w-4 h-4 text-[#78716C] absolute left-3.5 top-1/2 -translate-y-1/2"
+                    className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2"
                     aria-hidden="true"
                   />
                   <input
@@ -629,13 +671,13 @@ function AngolaMarketPlatform() {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Pesquisar produtos, lojas ou cursos..."
-                    className="w-full pl-10 pr-4 py-2.5 rounded-lg bg-white border border-[#E7E5E0] text-sm focus:outline-none focus:border-[#C2410C]"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-lg bg-white border border-[#D9E2F3] text-sm focus:outline-none focus:border-[#0B4FD9]"
                   />
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3">
                   {activeTab === 'catalog' && (
-                    <div className="inline-flex items-center p-1 rounded-lg bg-[#F3F1EC] border border-[#E7E5E0]">
+                    <div className="inline-flex items-center p-1 rounded-lg bg-[#EBF1FC] border border-[#D9E2F3]">
                       {(
                         [
                           ['todos', 'Todos'],
@@ -649,8 +691,8 @@ function AngolaMarketPlatform() {
                           onClick={() => setTypeFilter(val)}
                           className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                             typeFilter === val
-                              ? 'bg-white text-[#14171F] shadow-sm'
-                              : 'text-[#57534E] hover:text-[#14171F]'
+                              ? 'bg-white text-[#0B4FD9] shadow-sm'
+                              : 'text-[#475569] hover:text-[#0F1E3D]'
                           }`}
                         >
                           {label}
@@ -663,7 +705,7 @@ function AngolaMarketPlatform() {
                     value={sortMode}
                     onChange={(e) => setSortMode(e.target.value as SortMode)}
                     aria-label="Ordenar produtos"
-                    className="px-3 py-2 rounded-lg bg-white border border-[#E7E5E0] text-xs font-semibold text-[#14171F] focus:outline-none focus:border-[#C2410C]"
+                    className="px-3 py-2 rounded-lg bg-white border border-[#D9E2F3] text-xs font-semibold text-[#0F1E3D] focus:outline-none focus:border-[#0B4FD9]"
                   >
                     <option value="featured">Ordenar: Destaques</option>
                     <option value="price_asc">Menor Preço (Kz)</option>
@@ -681,8 +723,8 @@ function AngolaMarketPlatform() {
                       onClick={() => setSelectedCategory(cat)}
                       className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[38px] ${
                         selectedCategory === cat
-                          ? 'bg-[#14171F] text-white'
-                          : 'bg-white border border-[#E7E5E0] text-[#57534E] hover:text-[#14171F]'
+                          ? 'bg-[#0B4FD9] text-white'
+                          : 'bg-white border border-[#D9E2F3] text-[#475569] hover:text-[#0B4FD9] hover:border-[#0B4FD9]/40'
                       }`}
                     >
                       {CATEGORY_LABELS[cat]}
@@ -696,29 +738,29 @@ function AngolaMarketPlatform() {
                   {[1, 2, 3].map((slot) => (
                     <div
                       key={slot}
-                      className="bg-white border border-[#E7E5E0] rounded-xl overflow-hidden animate-pulse"
+                      className="bg-white border border-[#D9E2F3] rounded-xl overflow-hidden animate-pulse"
                     >
-                      <div className="aspect-[4/3] bg-[#F3F1EC]" />
+                      <div className="aspect-[4/3] bg-[#EBF1FC]" />
                       <div className="p-5 space-y-3">
-                        <div className="h-3 w-24 bg-[#F3F1EC] rounded" />
-                        <div className="h-5 w-3/4 bg-[#F3F1EC] rounded" />
-                        <div className="h-4 w-1/3 bg-[#F3F1EC] rounded" />
+                        <div className="h-3 w-24 bg-[#EBF1FC] rounded" />
+                        <div className="h-5 w-3/4 bg-[#EBF1FC] rounded" />
+                        <div className="h-4 w-1/3 bg-[#EBF1FC] rounded" />
                       </div>
                     </div>
                   ))}
                 </div>
               ) : filteredProducts.length === 0 ? (
-                <div className="bg-white border border-[#E7E5E0] rounded-xl p-12 text-center space-y-4">
-                  <PackagePlus className="w-10 h-10 text-[#C2410C] mx-auto" strokeWidth={1.5} />
-                  <h2 className="font-display text-xl font-bold text-[#14171F]">
+                <div className="bg-white border border-[#D9E2F3] rounded-xl p-12 text-center space-y-4">
+                  <PackagePlus className="w-10 h-10 text-[#0B4FD9] mx-auto" strokeWidth={1.5} />
+                  <h2 className="font-display text-xl font-bold text-[#0F1E3D]">
                     {hasFiltersActive
                       ? 'Nenhum artigo corresponde aos filtros'
                       : 'Catálogo pronto para receber produtos reais'}
                   </h2>
-                  <p className="text-sm text-[#57534E] max-w-md mx-auto">
+                  <p className="text-sm text-[#475569] max-w-md mx-auto">
                     {hasFiltersActive
                       ? 'Limpa os filtros para visualizar todos os artigos disponíveis no AngolaMarket.'
-                      : 'Os produtos de exemplo foram removidos. Abre o painel de vendedor para publicar o primeiro artigo físico ou digital.'}
+                      : 'Ainda não existem produtos publicados. Abre o painel de vendedor para publicar o primeiro artigo físico ou digital.'}
                   </p>
                   {hasFiltersActive ? (
                     <button
@@ -728,7 +770,7 @@ function AngolaMarketPlatform() {
                         setSelectedCategory('todos');
                         setTypeFilter('todos');
                       }}
-                      className="px-5 py-2.5 rounded-lg bg-[#C2410C] text-white text-xs font-semibold cursor-pointer"
+                      className="px-5 py-2.5 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
                     >
                       Repor Filtros
                     </button>
@@ -736,7 +778,7 @@ function AngolaMarketPlatform() {
                     <button
                       type="button"
                       onClick={() => navigateTo('seller')}
-                      className="px-5 py-2.5 rounded-lg bg-[#C2410C] text-white text-xs font-semibold hover:bg-[#9A3412] transition-colors cursor-pointer"
+                      className="px-5 py-2.5 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
                     >
                       Publicar Primeiro Produto
                     </button>
@@ -758,15 +800,15 @@ function AngolaMarketPlatform() {
 
             <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="bg-white border border-[#E7E5E0] rounded-2xl p-8 flex flex-col justify-between gap-6">
+                <div className="bg-white border border-[#D9E2F3] rounded-2xl p-8 flex flex-col justify-between gap-6">
                   <div>
-                    <div className="text-xs font-semibold uppercase tracking-wider text-[#C2410C]">
+                    <div className="text-xs font-semibold uppercase tracking-wider text-[#0B4FD9]">
                       Para Empreendedores e Lojas
                     </div>
-                    <h2 className="font-display text-2xl font-bold text-[#14171F] mt-2">
+                    <h2 className="font-display text-2xl font-bold text-[#0F1E3D] mt-2">
                       Vende os teus produtos sem criar loja do zero
                     </h2>
-                    <p className="text-sm text-[#57534E] mt-2 leading-relaxed">
+                    <p className="text-sm text-[#475569] mt-2 leading-relaxed">
                       Publica artigos físicos ou digitais, aceita Multicaixa Express e conta com
                       afiliados prontos a divulgar o teu stock.
                     </p>
@@ -774,21 +816,21 @@ function AngolaMarketPlatform() {
                   <button
                     type="button"
                     onClick={() => navigateTo('seller')}
-                    className="self-start px-5 py-2.5 rounded-lg bg-[#14171F] text-white text-xs font-semibold hover:bg-[#C2410C] transition-colors cursor-pointer"
+                    className="self-start px-5 py-2.5 rounded-lg bg-[#0B2252] text-white text-xs font-semibold hover:bg-[#0B4FD9] transition-colors cursor-pointer"
                   >
                     Abrir Painel do Vendedor
                   </button>
                 </div>
 
-                <div className="bg-[#14171F] text-white rounded-2xl p-8 flex flex-col justify-between gap-6">
+                <div className="bg-[#0B4FD9] text-white rounded-2xl p-8 flex flex-col justify-between gap-6 shadow-sm">
                   <div>
-                    <div className="text-xs font-semibold uppercase tracking-wider text-[#F97316]">
+                    <div className="text-xs font-semibold uppercase tracking-wider text-[#BFDBFE]">
                       AngolaMarket Associados
                     </div>
                     <h2 className="font-display text-2xl font-bold mt-2">
                       Ganha comissões a recomendar produtos
                     </h2>
-                    <p className="text-sm text-white/75 mt-2 leading-relaxed">
+                    <p className="text-sm text-white/85 mt-2 leading-relaxed">
                       Gera o teu link exclusivo para qualquer artigo do catálogo, acompanha os
                       cliques e recebe comissões diretamente no teu IBAN angolano.
                     </p>
@@ -796,7 +838,7 @@ function AngolaMarketPlatform() {
                   <button
                     type="button"
                     onClick={() => navigateTo('affiliates')}
-                    className="self-start px-5 py-2.5 rounded-lg bg-[#C2410C] text-white text-xs font-semibold hover:bg-[#9A3412] transition-colors cursor-pointer"
+                    className="self-start px-5 py-2.5 rounded-lg bg-white text-[#0B4FD9] text-xs font-semibold hover:bg-[#EFF4FF] transition-colors cursor-pointer"
                   >
                     Aceder ao Portal de Afiliados
                   </button>
@@ -832,6 +874,20 @@ function AngolaMarketPlatform() {
           />
         )}
 
+        {activeTab === 'wallet' && (
+          <WalletView
+            user={user}
+            privateInfo={privateInfo}
+            wallet={wallet}
+            affiliateLinks={affiliateLinks}
+            withdrawals={withdrawals}
+            onRequireAuth={handleSignIn}
+            onRefreshWallet={async () => {
+              if (user) await loadUserWorkspace(user);
+            }}
+          />
+        )}
+
         {activeTab === 'account' && (
           <OrdersAndAccountView
             user={user}
@@ -859,11 +915,18 @@ function AngolaMarketPlatform() {
         )}
       </main>
 
-      <footer className="bg-white border-t border-[#E7E5E0] mt-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 text-xs text-[#57534E]">
+      <footer className="bg-white border-t border-[#D9E2F3] mt-12">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 text-xs text-[#475569]">
           <div>
-            <div className="font-display text-base font-bold text-[#14171F]">AngolaMarket</div>
-            <p className="mt-1">
+            <div className="inline-flex items-center gap-2.5">
+              <img
+                src={BRAND_LOGO_URL}
+                alt="AngolaMarket"
+                className="w-8 h-8 rounded-lg object-cover border border-[#D9E2F3]"
+              />
+              <span className="font-display text-base font-bold text-[#0F1E3D]">AngolaMarket</span>
+            </div>
+            <p className="mt-1.5">
               Marketplace angolano de comércio eletrónico · Multicaixa Express · PayPay · Referência
               EMIS
             </p>
@@ -872,30 +935,37 @@ function AngolaMarketPlatform() {
             <button
               type="button"
               onClick={() => navigateTo('catalog')}
-              className="hover:text-[#14171F] cursor-pointer"
+              className="hover:text-[#0B4FD9] cursor-pointer"
             >
               Catálogo
             </button>
             <button
               type="button"
               onClick={() => navigateTo('academy')}
-              className="hover:text-[#14171F] cursor-pointer"
+              className="hover:text-[#0B4FD9] cursor-pointer"
             >
               AngolaMarket Academy
             </button>
             <button
               type="button"
               onClick={() => navigateTo('affiliates')}
-              className="hover:text-[#14171F] cursor-pointer"
+              className="hover:text-[#0B4FD9] cursor-pointer"
             >
               Afiliados
             </button>
             <button
               type="button"
               onClick={() => navigateTo('seller')}
-              className="hover:text-[#14171F] cursor-pointer"
+              className="hover:text-[#0B4FD9] cursor-pointer"
             >
               Vender
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('wallet')}
+              className="hover:text-[#0B4FD9] cursor-pointer"
+            >
+              Carteira
             </button>
           </div>
           <div>© 2026 AngolaMarket · Luanda, Angola</div>
@@ -904,8 +974,11 @@ function AngolaMarketPlatform() {
 
       <ProductDetailModal
         product={selectedProduct}
+        user={user}
+        profile={profile}
         affiliateCode={activeAffiliateCode}
         onClose={() => setSelectedProduct(null)}
+        onRequireAuth={handleSignIn}
         onAddToCart={handleAddToCart}
         onGenerateAffiliateLink={handleCreateAffiliateLink}
       />
@@ -932,7 +1005,7 @@ function AngolaMarketPlatform() {
       {toastMessage && (
         <div
           role="status"
-          className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-lg bg-[#14171F] text-white text-xs font-semibold shadow-lg border border-white/10"
+          className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-lg bg-[#0B2252] text-white text-xs font-semibold shadow-lg border border-white/15"
         >
           {toastMessage}
         </div>

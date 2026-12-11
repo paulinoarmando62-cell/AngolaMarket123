@@ -128,11 +128,12 @@ export function CartDrawer({
       batch.set(doc(db, 'orders', orderId), orderPayload);
 
       items.forEach((item, index) => {
-        const itemId = sanitizeId(`item_${index + 1}_${item.product.id}`);
+        const cleanProdId = sanitizeId(item.product.id);
+        const itemId = sanitizeId(`item_${index + 1}_${cleanProdId}`);
         batch.set(doc(db, 'orders', orderId, 'items', itemId), {
           orderId,
           buyerId: user.uid,
-          productId: sanitizeId(item.product.id),
+          productId: cleanProdId,
           title: item.product.title.slice(0, 120),
           productType: item.product.productType,
           unitPriceAoa: item.product.priceAoa,
@@ -180,17 +181,17 @@ export function CartDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-[#14171F]/55 backdrop-blur-[2px]">
+    <div className="fixed inset-0 z-50 flex justify-end bg-[#0B2252]/55 backdrop-blur-[2px]">
       <div
-        className="w-full max-w-lg bg-white h-full flex flex-col border-l border-[#E7E5E0] shadow-2xl"
+        className="w-full max-w-lg bg-white h-full flex flex-col border-l border-[#D9E2F3] shadow-2xl"
         role="dialog"
         aria-modal="true"
         aria-label="Carrinho de compras"
       >
-        <div className="px-6 py-4 border-b border-[#E7E5E0] flex items-center justify-between">
+        <div className="px-6 py-4 border-b border-[#D9E2F3] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <ShoppingBag className="w-5 h-5 text-[#C2410C]" aria-hidden="true" />
-            <h2 className="font-display text-lg font-bold text-[#14171F]">
+            <ShoppingBag className="w-5 h-5 text-[#0B4FD9]" aria-hidden="true" />
+            <h2 className="font-display text-lg font-bold text-[#0F1E3D]">
               {step === 'cart'
                 ? `Carrinho (${totalCount})`
                 : step === 'checkout'
@@ -202,7 +203,7 @@ export function CartDrawer({
             type="button"
             onClick={resetAndClose}
             aria-label="Fechar carrinho"
-            className="p-2 rounded-lg text-[#57534E] hover:text-[#14171F] hover:bg-[#F3F1EC] cursor-pointer"
+            className="p-2 rounded-lg text-[#475569] hover:text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -211,40 +212,40 @@ export function CartDrawer({
         <div className="flex-1 overflow-y-auto p-6">
           {step === 'confirmed' && confirmedOrder ? (
             <div className="space-y-6">
-              <div className="p-6 rounded-xl bg-[#FAF9F7] border border-[#E7E5E0]">
+              <div className="p-6 rounded-xl bg-[#F5F8FF] border border-[#D9E2F3]">
                 <div className="flex items-center gap-3 mb-3">
                   <CheckCircle2 className="w-7 h-7 text-emerald-700 shrink-0" aria-hidden="true" />
                   <div>
                     <div className="text-xs font-semibold uppercase tracking-wider text-emerald-800">
                       Pedido registado com sucesso
                     </div>
-                    <h3 className="font-display text-xl font-bold text-[#14171F]">
+                    <h3 className="font-display text-xl font-bold text-[#0F1E3D]">
                       {confirmedOrder.orderCode}
                     </h3>
                   </div>
                 </div>
-                <p className="text-sm text-[#57534E] leading-relaxed">
+                <p className="text-sm text-[#475569] leading-relaxed">
                   A tua encomenda para <strong>{confirmedOrder.province}</strong> foi gravada na tua
                   conta AngolaMarket.
                 </p>
               </div>
 
-              <div className="border border-[#E7E5E0] rounded-xl p-5 space-y-3 text-sm">
+              <div className="border border-[#D9E2F3] rounded-xl p-5 space-y-3 text-sm">
                 <div className="flex justify-between">
-                  <span className="text-[#57534E]">Método de Pagamento</span>
-                  <span className="font-semibold text-[#14171F]">
+                  <span className="text-[#475569]">Método de Pagamento</span>
+                  <span className="font-semibold text-[#0F1E3D]">
                     {PAYMENT_METHOD_LABELS[confirmedOrder.paymentMethod].name}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#57534E]">Referência / Dados</span>
-                  <span className="font-mono text-xs font-semibold text-[#14171F]">
+                  <span className="text-[#475569]">Referência / Dados</span>
+                  <span className="font-mono text-xs font-semibold text-[#0F1E3D]">
                     {confirmedOrder.paymentReference}
                   </span>
                 </div>
-                <div className="flex justify-between pt-3 border-t border-[#E7E5E0]">
-                  <span className="font-semibold text-[#14171F]">Total</span>
-                  <span className="font-bold text-lg text-[#C2410C] tabular-nums">
+                <div className="flex justify-between pt-3 border-t border-[#D9E2F3]">
+                  <span className="font-semibold text-[#0F1E3D]">Total</span>
+                  <span className="font-bold text-lg text-[#0B4FD9] tabular-nums">
                     {formatAoa(confirmedOrder.totalAoa)}
                   </span>
                 </div>
@@ -253,24 +254,24 @@ export function CartDrawer({
               <button
                 type="button"
                 onClick={resetAndClose}
-                className="w-full py-3 rounded-lg bg-[#14171F] text-white text-sm font-semibold hover:bg-[#C2410C] transition-colors cursor-pointer"
+                className="w-full py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
               >
                 Continuar a Comprar
               </button>
             </div>
           ) : items.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center py-16">
-              <ShoppingBag className="w-12 h-12 text-[#D6D3CD] mb-4" strokeWidth={1.5} />
-              <h3 className="font-display text-lg font-bold text-[#14171F] mb-1">
+              <ShoppingBag className="w-12 h-12 text-[#CBD5E1] mb-4" strokeWidth={1.5} />
+              <h3 className="font-display text-lg font-bold text-[#0F1E3D] mb-1">
                 O teu carrinho está vazio
               </h3>
-              <p className="text-sm text-[#57534E] max-w-xs mb-6">
+              <p className="text-sm text-[#475569] max-w-xs mb-6">
                 Explora eletrónicos, electrodomésticos, moda e cursos digitais da AngolaMarket Academy.
               </p>
               <button
                 type="button"
                 onClick={resetAndClose}
-                className="px-5 py-2.5 rounded-lg bg-[#C2410C] text-white text-sm font-semibold hover:bg-[#9A3412] transition-colors cursor-pointer"
+                className="px-5 py-2.5 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
               >
                 Explorar Catálogo
               </button>
@@ -278,7 +279,7 @@ export function CartDrawer({
           ) : step === 'cart' ? (
             <div className="space-y-4">
               {hasPhysical && (
-                <div className="p-3.5 rounded-lg bg-[#FAF9F7] border border-[#E7E5E0] text-xs text-[#44403C]">
+                <div className="p-3.5 rounded-lg bg-[#EFF4FF] border border-[#D9E2F3] text-xs text-[#1E3A8A]">
                   {subtotalAoa >= 150000 ? (
                     <span>Entrega gratuita desbloqueada para esta encomenda.</span>
                   ) : (
@@ -294,7 +295,7 @@ export function CartDrawer({
               {items.map(({ product, quantity }) => (
                 <div
                   key={product.id}
-                  className="flex gap-4 p-3.5 rounded-xl border border-[#E7E5E0] bg-white"
+                  className="flex gap-4 p-3.5 rounded-xl border border-[#D9E2F3] bg-white"
                 >
                   <ProductMedia
                     product={product}
@@ -302,25 +303,25 @@ export function CartDrawer({
                   />
                   <div className="flex-1 min-w-0 flex flex-col justify-between">
                     <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-[#14171F] line-clamp-2">
+                      <h3 className="text-sm font-semibold text-[#0F1E3D] line-clamp-2">
                         {product.title}
                       </h3>
                       <button
                         type="button"
                         onClick={() => onRemoveItem(product.id)}
                         aria-label={`Remover ${product.title}`}
-                        className="text-[#78716C] hover:text-rose-700 p-1 cursor-pointer"
+                        className="text-[#64748B] hover:text-rose-700 p-1 cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
                     <div className="flex items-center justify-between mt-2">
-                      <div className="flex items-center border border-[#E7E5E0] rounded-md">
+                      <div className="flex items-center border border-[#D9E2F3] rounded-md">
                         <button
                           type="button"
                           onClick={() => onUpdateQty(product.id, -1)}
                           aria-label="Reduzir quantidade"
-                          className="px-2 py-1 text-[#14171F] hover:bg-[#F3F1EC] cursor-pointer"
+                          className="px-2 py-1 text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
                         >
                           <Minus className="w-3 h-3" />
                         </button>
@@ -331,12 +332,12 @@ export function CartDrawer({
                           type="button"
                           onClick={() => onUpdateQty(product.id, 1)}
                           aria-label="Aumentar quantidade"
-                          className="px-2 py-1 text-[#14171F] hover:bg-[#F3F1EC] cursor-pointer"
+                          className="px-2 py-1 text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
                         >
                           <Plus className="w-3 h-3" />
                         </button>
                       </div>
-                      <span className="text-sm font-bold text-[#14171F] tabular-nums">
+                      <span className="text-sm font-bold text-[#0F1E3D] tabular-nums">
                         {formatAoa(product.priceAoa * quantity)}
                       </span>
                     </div>
@@ -347,12 +348,12 @@ export function CartDrawer({
           ) : (
             <form id="checkout-form" onSubmit={handleSubmitOrder} className="space-y-4">
               {!user && (
-                <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center justify-between gap-3">
+                <div className="p-4 rounded-xl bg-[#EFF4FF] border border-[#BFDBFE] text-xs text-[#1E3A8A] flex items-center justify-between gap-3">
                   <span>Inicia sessão com a tua conta Google para gravar e acompanhar o pedido.</span>
                   <button
                     type="button"
                     onClick={onRequireAuth}
-                    className="shrink-0 px-3 py-1.5 rounded-md bg-[#14171F] text-white font-semibold cursor-pointer"
+                    className="shrink-0 px-3 py-1.5 rounded-md bg-[#0B4FD9] text-white font-semibold cursor-pointer"
                   >
                     Entrar
                   </button>
@@ -360,7 +361,7 @@ export function CartDrawer({
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-[#14171F] mb-1">
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
                   Nome Completo
                 </label>
                 <input
@@ -370,13 +371,13 @@ export function CartDrawer({
                   value={buyerName}
                   onChange={(e) => setBuyerName(e.target.value)}
                   placeholder="Ex: Mateus Domingos"
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5E0] text-sm focus:outline-none focus:border-[#C2410C]"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] text-sm focus:outline-none focus:border-[#0B4FD9]"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#14171F] mb-1">
+                  <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
                     Telefone (WhatsApp / MCX)
                   </label>
                   <input
@@ -386,17 +387,17 @@ export function CartDrawer({
                     value={buyerPhone}
                     onChange={(e) => setBuyerPhone(e.target.value)}
                     placeholder="+244 923 000 000"
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5E0] text-sm focus:outline-none focus:border-[#C2410C]"
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] text-sm focus:outline-none focus:border-[#0B4FD9]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#14171F] mb-1">
+                  <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
                     Província
                   </label>
                   <select
                     value={province}
                     onChange={(e) => setProvince(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5E0] text-sm bg-white focus:outline-none focus:border-[#C2410C]"
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] text-sm bg-white focus:outline-none focus:border-[#0B4FD9]"
                   >
                     {ANGOLA_PROVINCES.map((prov) => (
                       <option key={prov} value={prov}>
@@ -408,7 +409,7 @@ export function CartDrawer({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#14171F] mb-1">
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
                   Endereço de Entrega / Ponto de Referência
                 </label>
                 <input
@@ -418,12 +419,12 @@ export function CartDrawer({
                   value={deliveryAddress}
                   onChange={(e) => setDeliveryAddress(e.target.value)}
                   placeholder="Ex: Talatona, Condomínio Girassol, Rua 4"
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5E0] text-sm focus:outline-none focus:border-[#C2410C]"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] text-sm focus:outline-none focus:border-[#0B4FD9]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#14171F] mb-2">
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-2">
                   Método de Pagamento Local
                 </label>
                 <div className="space-y-2">
@@ -437,12 +438,12 @@ export function CartDrawer({
                         onClick={() => setPaymentMethod(method)}
                         className={`w-full text-left p-3 rounded-lg border transition-colors cursor-pointer ${
                           active
-                            ? 'border-[#C2410C] bg-[#FFF7ED]'
-                            : 'border-[#E7E5E0] bg-white hover:bg-[#FAF9F7]'
+                            ? 'border-[#0B4FD9] bg-[#EFF4FF]'
+                            : 'border-[#D9E2F3] bg-white hover:bg-[#F5F8FF]'
                         }`}
                       >
-                        <div className="text-sm font-semibold text-[#14171F]">{info.name}</div>
-                        <div className="text-xs text-[#57534E] mt-0.5">{info.subtitle}</div>
+                        <div className="text-sm font-semibold text-[#0F1E3D]">{info.name}</div>
+                        <div className="text-xs text-[#475569] mt-0.5">{info.subtitle}</div>
                       </button>
                     );
                   })}
@@ -450,7 +451,7 @@ export function CartDrawer({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#14171F] mb-1">
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
                   Código de Afiliado (opcional)
                 </label>
                 <input
@@ -459,7 +460,7 @@ export function CartDrawer({
                   value={affiliateCode}
                   onChange={(e) => setAffiliateCode(e.target.value)}
                   placeholder="Ex: KIKJOAO123"
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#E7E5E0] text-xs font-mono focus:outline-none focus:border-[#C2410C]"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#D9E2F3] text-xs font-mono focus:outline-none focus:border-[#0B4FD9]"
                 />
               </div>
 
@@ -473,21 +474,21 @@ export function CartDrawer({
         </div>
 
         {items.length > 0 && step !== 'confirmed' && (
-          <div className="p-6 border-t border-[#E7E5E0] bg-[#FAF9F7] space-y-3">
+          <div className="p-6 border-t border-[#D9E2F3] bg-[#F5F8FF] space-y-3">
             <div className="space-y-1.5 text-sm">
-              <div className="flex justify-between text-[#57534E]">
+              <div className="flex justify-between text-[#475569]">
                 <span>Subtotal</span>
                 <span className="tabular-nums">{formatAoa(subtotalAoa)}</span>
               </div>
-              <div className="flex justify-between text-[#57534E]">
+              <div className="flex justify-between text-[#475569]">
                 <span>Entrega ({province})</span>
                 <span className="tabular-nums">
                   {shippingAoa === 0 ? 'Grátis' : formatAoa(shippingAoa)}
                 </span>
               </div>
-              <div className="flex justify-between text-base font-bold text-[#14171F] pt-2 border-t border-[#E7E5E0]">
+              <div className="flex justify-between text-base font-bold text-[#0F1E3D] pt-2 border-t border-[#D9E2F3]">
                 <span>Total a Pagar</span>
-                <span className="tabular-nums text-[#C2410C]">{formatAoa(totalAoa)}</span>
+                <span className="tabular-nums text-[#0B4FD9]">{formatAoa(totalAoa)}</span>
               </div>
             </div>
 
@@ -495,7 +496,7 @@ export function CartDrawer({
               <button
                 type="button"
                 onClick={startCheckout}
-                className="w-full py-3 rounded-lg bg-[#C2410C] text-white text-sm font-semibold hover:bg-[#9A3412] transition-colors cursor-pointer"
+                className="w-full py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
               >
                 Avançar para Pagamento
               </button>
@@ -504,7 +505,7 @@ export function CartDrawer({
                 <button
                   type="button"
                   onClick={() => setStep('cart')}
-                  className="px-4 py-3 rounded-lg border border-[#E7E5E0] bg-white text-sm font-semibold text-[#14171F] hover:bg-[#F3F1EC] cursor-pointer"
+                  className="px-4 py-3 rounded-lg border border-[#D9E2F3] bg-white text-sm font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
                 >
                   Voltar
                 </button>
@@ -512,7 +513,7 @@ export function CartDrawer({
                   type="submit"
                   form="checkout-form"
                   disabled={submitting}
-                  className="flex-1 py-3 rounded-lg bg-[#C2410C] text-white text-sm font-semibold hover:bg-[#9A3412] disabled:opacity-50 transition-colors cursor-pointer"
+                  className="flex-1 py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] disabled:opacity-50 transition-colors cursor-pointer"
                 >
                   {submitting
                     ? 'A processar pedido...'

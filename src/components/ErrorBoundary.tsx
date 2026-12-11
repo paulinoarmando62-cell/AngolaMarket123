@@ -37,16 +37,16 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#FAF9F7] flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-white border border-[#E7E5E0] rounded-xl p-8 text-center">
-            <h2 className="font-display text-2xl font-bold text-[#14171F] mb-3">
+        <div className="min-h-screen bg-[#F5F8FF] flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white border border-[#D9E2F3] rounded-xl p-8 text-center">
+            <h2 className="font-display text-2xl font-bold text-[#0F1E3D] mb-3">
               Algo interrompeu esta operação
             </h2>
-            <p className="text-sm text-[#57534E] leading-relaxed mb-6">{this.state.message}</p>
+            <p className="text-sm text-[#475569] leading-relaxed mb-6">{this.state.message}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-5 py-2.5 rounded-lg bg-[#C2410C] text-white text-sm font-semibold hover:bg-[#9A3412] transition-colors cursor-pointer"
+              className="px-5 py-2.5 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
             >
               Recarregar AngolaMarket
             </button>

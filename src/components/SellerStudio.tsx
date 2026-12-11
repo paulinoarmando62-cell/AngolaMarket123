@@ -25,6 +25,7 @@ interface SellerStudioProps {
 }
 
 const PLATFORM_FEE_RATE = 10;
+const MAX_PRODUCT_IMAGES = 3;
 
 async function compressImageToJpegBlob(file: File): Promise<Blob> {
   const imageUrl = URL.createObjectURL(file);
@@ -88,7 +89,7 @@ export function SellerStudio({
   const [stock, setStock] = useState('10');
   const [sellerName, setSellerName] = useState(user?.displayName || '');
   const [provinceOrigin, setProvinceOrigin] = useState('Luanda');
-  const [imageUrl, setImageUrl] = useState('');
+  const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -103,7 +104,7 @@ export function SellerStudio({
     setCompareAtPriceAoa('');
     setCommissionRate('15');
     setStock('10');
-    setImageUrl('');
+    setImageUrls([]);
     setProvinceOrigin('Luanda');
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
@@ -125,43 +126,76 @@ export function SellerStudio({
     setProvinceOrigin(
       product.productType === 'digital' ? 'Luanda' : product.provinceOrigin || 'Luanda'
     );
-    setImageUrl(product.imageUrl || '');
+    const existingGallery =
+      product.imageUrls && product.imageUrls.length > 0
+        ? product.imageUrls.slice(0, MAX_PRODUCT_IMAGES)
+        : product.imageUrl
+          ? [product.imageUrl]
+          : [];
+    setImageUrls(existingGallery);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleImageFilesChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selectedFiles = Array.from(e.target.files || []);
+    if (selectedFiles.length === 0) return;
     setFeedback(null);
 
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setFeedback({ type: 'err', text: 'Seleciona uma imagem JPEG, PNG ou WebP.' });
+    const remainingSlots = MAX_PRODUCT_IMAGES - imageUrls.length;
+    if (remainingSlots <= 0) {
+      setFeedback({ type: 'err', text: 'Já atingiste o limite máximo de 3 fotos por produto.' });
       return;
+    }
+
+    const filesToUpload = selectedFiles.slice(0, remainingSlots);
+    if (selectedFiles.length > remainingSlots) {
+      setFeedback({
+        type: 'err',
+        text: `Limite máximo de 3 fotos. Foram selecionadas apenas as primeiras ${remainingSlots}.`,
+      });
+    }
+
+    for (const file of filesToUpload) {
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+        setFeedback({ type: 'err', text: 'Seleciona apenas imagens JPEG, PNG ou WebP.' });
+        return;
+      }
     }
 
     setUploadingImage(true);
     try {
-      const compressedBlob = await compressImageToJpegBlob(file);
-      const res = await fetch('/api/upload', {
-        method: 'POST',
-        headers: { 'Content-Type': compressedBlob.type || 'image/jpeg' },
-        body: compressedBlob,
-      });
+      const uploadedUrls: string[] = [];
+      for (const file of filesToUpload) {
+        const compressedBlob = await compressImageToJpegBlob(file);
+        const res = await fetch('/api/upload', {
+          method: 'POST',
+          headers: { 'Content-Type': compressedBlob.type || 'image/jpeg' },
+          body: compressedBlob,
+        });
 
-      const data = (await res.json()) as { url?: string; error?: string };
-      if (!res.ok || !data.url) {
-        throw new Error(data.error || 'Falha ao enviar imagem.');
+        const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+        if (!res.ok || !data.url) {
+          throw new Error(data.error || 'Falha ao enviar imagem para o servidor.');
+        }
+        uploadedUrls.push(data.url);
       }
 
-      setImageUrl(data.url);
+      setImageUrls((prev) => [...prev, ...uploadedUrls].slice(0, MAX_PRODUCT_IMAGES));
     } catch (err) {
       setFeedback({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Erro ao carregar a imagem.',
+        text: err instanceof Error ? err.message : 'Erro ao carregar as imagens.',
       });
     } finally {
       setUploadingImage(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
     }
+  };
+
+  const handleRemoveImage = (index: number) => {
+    setImageUrls((prev) => prev.filter((_, idx) => idx !== index));
   };
 
   // Real-time seller payout calculation
@@ -188,7 +222,7 @@ export function SellerStudio({
       0,
       VALIDATION_LIMITS.sellerNameMax
     );
-    const cleanImage = imageUrl.trim().slice(0, 300);
+    const cleanGallery = imageUrls.slice(0, MAX_PRODUCT_IMAGES).map((u) => u.trim().slice(0, 300));
     const priceNum = Number(priceAoa);
     const compareNum = compareAtPriceAoa.trim() ? Number(compareAtPriceAoa) : 0;
     const commNum = Number(commissionRate);
@@ -235,7 +269,8 @@ export function SellerStudio({
       stock: Math.max(0, Math.min(VALIDATION_LIMITS.stockMax, Math.round(stockNum || 0))),
       sellerName: cleanSeller,
       provinceOrigin: productType === 'digital' ? 'Digital · Instantâneo' : provinceOrigin,
-      ...(cleanImage ? { imageUrl: cleanImage } : {}),
+      imageUrl: cleanGallery[0] || '',
+      imageUrls: cleanGallery,
       svgVariant: productType === 'digital' ? 'playbook' : 'default',
       featured: true,
     };
@@ -311,33 +346,33 @@ export function SellerStudio({
 
   return (
     <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
-      <div className="border-b border-[#E7E5E0] pb-6">
-        <div className="text-xs font-semibold uppercase tracking-wider text-[#C2410C]">
+      <div className="border-b border-[#D9E2F3] pb-6">
+        <div className="text-xs font-semibold uppercase tracking-wider text-[#0B4FD9]">
           Central do Vendedor & Dropshipping
         </div>
-        <h1 className="font-display text-3xl font-bold text-[#14171F] mt-1">
+        <h1 className="font-display text-3xl font-bold text-[#0F1E3D] mt-1">
           Vender no AngolaMarket
         </h1>
-        <p className="text-sm text-[#57534E] mt-1 max-w-2xl">
-          Publica produtos físicos ou infoprodutos digitais diretamente na base de dados, define a
-          comissão para afiliados e acompanha o teu ganho líquido em tempo real.
+        <p className="text-sm text-[#475569] mt-1 max-w-2xl">
+          Publica produtos físicos ou infoprodutos digitais diretamente na base de dados, envia até
+          3 fotos por artigo e acompanha o teu ganho líquido em tempo real.
         </p>
       </div>
 
       {!user ? (
-        <div className="bg-white border border-[#E7E5E0] rounded-xl p-10 text-center max-w-xl mx-auto space-y-4">
-          <Store className="w-10 h-10 text-[#C2410C] mx-auto" strokeWidth={1.6} />
-          <h2 className="font-display text-xl font-bold text-[#14171F]">
+        <div className="bg-white border border-[#D9E2F3] rounded-xl p-10 text-center max-w-xl mx-auto space-y-4">
+          <Store className="w-10 h-10 text-[#0B4FD9] mx-auto" strokeWidth={1.6} />
+          <h2 className="font-display text-xl font-bold text-[#0F1E3D]">
             Abre a tua loja no AngolaMarket
           </h2>
-          <p className="text-sm text-[#57534E] leading-relaxed">
+          <p className="text-sm text-[#475569] leading-relaxed">
             Inicia sessão com a tua conta Google para publicar produtos, definir comissões para a
             rede AngolaMarket Associados e gerir o teu stock em tempo real.
           </p>
           <button
             type="button"
             onClick={onRequireAuth}
-            className="px-6 py-3 rounded-lg bg-[#C2410C] text-white text-sm font-semibold hover:bg-[#9A3412] transition-colors cursor-pointer"
+            className="px-6 py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
           >
             Entrar como Vendedor
           </button>
@@ -346,12 +381,12 @@ export function SellerStudio({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           <form
             onSubmit={handleSubmit}
-            className="lg:col-span-5 bg-white border border-[#E7E5E0] rounded-xl p-6 space-y-4"
+            className="lg:col-span-5 bg-white border border-[#D9E2F3] rounded-xl p-6 space-y-4"
           >
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#F3F1EC]">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#EFF4FF]">
               <div className="flex items-center gap-2">
-                <PackagePlus className="w-5 h-5 text-[#C2410C]" aria-hidden="true" />
-                <h2 className="font-display text-lg font-bold text-[#14171F]">
+                <PackagePlus className="w-5 h-5 text-[#0B4FD9]" aria-hidden="true" />
+                <h2 className="font-display text-lg font-bold text-[#0F1E3D]">
                   {editingId ? 'Editar Produto' : 'Publicar Novo Produto'}
                 </h2>
               </div>
@@ -359,7 +394,7 @@ export function SellerStudio({
                 <button
                   type="button"
                   onClick={resetForm}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#57534E] hover:text-[#14171F] cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#475569] hover:text-[#0F1E3D] cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                   <span>Cancelar edição</span>
@@ -368,7 +403,7 @@ export function SellerStudio({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#14171F] mb-1">
+              <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
                 Nome do Produto
               </label>
               <input
@@ -379,77 +414,82 @@ export function SellerStudio({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Ex: Liquidificador Profissional 1200W"
-                className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5E0] text-sm focus:outline-none focus:border-[#C2410C]"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] text-sm focus:outline-none focus:border-[#0B4FD9]"
               />
             </div>
 
-            {/* Image Upload */}
+            {/* Up to 3 Product Images Upload */}
             <div>
-              <label className="block text-xs font-semibold text-[#14171F] mb-1.5">
-                Imagem do Produto
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-semibold text-[#0F1E3D]">
+                  Fotos do Produto (máx. 3)
+                </label>
+                <span className="text-[11px] font-mono text-[#475569] tabular-nums">
+                  {imageUrls.length} / {MAX_PRODUCT_IMAGES}
+                </span>
+              </div>
               <input
                 ref={fileInputRef}
                 type="file"
+                multiple
                 accept="image/jpeg,image/png,image/webp"
-                onChange={handleImageFileChange}
+                onChange={handleImageFilesChange}
                 className="sr-only"
                 id="seller-product-image-upload"
               />
 
-              {imageUrl ? (
-                <div className="border border-[#E7E5E0] rounded-xl p-3 bg-[#FAF9F7] space-y-2.5">
-                  <div className="aspect-[4/3] w-full rounded-lg overflow-hidden bg-white border border-[#E7E5E0]">
-                    <img
-                      src={imageUrl}
-                      alt="Pré-visualização do produto"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <label
-                      htmlFor="seller-product-image-upload"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E7E5E0] bg-white text-xs font-semibold text-[#14171F] hover:bg-[#F3F1EC] cursor-pointer"
+              {imageUrls.length > 0 && (
+                <div className="grid grid-cols-3 gap-2.5 mb-2.5">
+                  {imageUrls.map((url, idx) => (
+                    <div
+                      key={`${url}-${idx}`}
+                      className="relative aspect-[4/3] rounded-lg overflow-hidden bg-[#F5F8FF] border border-[#D9E2F3]"
                     >
-                      <ImagePlus className="w-3.5 h-3.5" />
-                      <span>{uploadingImage ? 'A enviar...' : 'Trocar imagem'}</span>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setImageUrl('');
-                        if (fileInputRef.current) fileInputRef.current.value = '';
-                      }}
-                      className="text-xs font-semibold text-rose-700 hover:underline cursor-pointer"
-                    >
-                      Remover
-                    </button>
-                  </div>
+                      <img
+                        src={url}
+                        alt={`Foto ${idx + 1}`}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveImage(idx)}
+                        aria-label={`Remover foto ${idx + 1}`}
+                        className="absolute top-1.5 right-1.5 p-1 rounded-md bg-[#0B2252]/80 text-white hover:bg-rose-700 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                      <span className="absolute bottom-1 left-1.5 text-[10px] font-semibold text-white drop-shadow">
+                        {idx === 0 ? 'Principal' : `Foto ${idx + 1}`}
+                      </span>
+                    </div>
+                  ))}
                 </div>
-              ) : (
+              )}
+
+              {imageUrls.length < MAX_PRODUCT_IMAGES && (
                 <label
                   htmlFor="seller-product-image-upload"
-                  className="flex flex-col items-center justify-center gap-2 border border-dashed border-[#D6D3CD] rounded-xl p-5 bg-[#FAF9F7] hover:border-[#C2410C] hover:bg-[#FFF7ED]/40 transition-colors cursor-pointer text-center"
+                  className="flex flex-col items-center justify-center gap-1.5 border border-dashed border-[#93C5FD] rounded-xl p-4 bg-[#F5F8FF] hover:border-[#0B4FD9] hover:bg-[#EFF4FF] transition-colors cursor-pointer text-center"
                 >
-                  <ImagePlus className="w-6 h-6 text-[#C2410C]" strokeWidth={1.6} />
-                  <div className="text-xs font-semibold text-[#14171F]">
+                  <ImagePlus className="w-5 h-5 text-[#0B4FD9]" strokeWidth={1.6} />
+                  <div className="text-xs font-semibold text-[#0F1E3D]">
                     {uploadingImage
-                      ? 'A otimizar e enviar imagem...'
-                      : 'Clica para carregar imagem do dispositivo'}
+                      ? 'A otimizar e enviar fotos...'
+                      : `Adicionar ${imageUrls.length === 0 ? 'até 3 fotos' : `mais ${MAX_PRODUCT_IMAGES - imageUrls.length} foto(s)`}`}
                   </div>
-                  <div className="text-[11px] text-[#78716C]">JPEG, PNG ou WebP</div>
+                  <div className="text-[11px] text-[#64748B]">JPEG, PNG ou WebP</div>
                 </label>
               )}
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-[#14171F] mb-1">Categoria</label>
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">Categoria</label>
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value as ProductCategory)}
-                  className="w-full px-3 py-2.5 rounded-lg border border-[#E7E5E0] text-sm bg-white focus:outline-none focus:border-[#C2410C]"
+                  className="w-full px-3 py-2.5 rounded-lg border border-[#D9E2F3] text-sm bg-white focus:outline-none focus:border-[#0B4FD9]"
                 >
                   {(Object.keys(CATEGORY_LABELS) as Array<ProductCategory | 'todos'>)
                     .filter((k): k is ProductCategory => k !== 'todos')
@@ -462,11 +502,11 @@ export function SellerStudio({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#14171F] mb-1">Formato</label>
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">Formato</label>
                 <select
                   value={productType}
                   onChange={(e) => setProductType(e.target.value as ProductType)}
-                  className="w-full px-3 py-2.5 rounded-lg border border-[#E7E5E0] text-sm bg-white focus:outline-none focus:border-[#C2410C]"
+                  className="w-full px-3 py-2.5 rounded-lg border border-[#D9E2F3] text-sm bg-white focus:outline-none focus:border-[#0B4FD9]"
                 >
                   <option value="fisico">Produto Físico</option>
                   <option value="digital">Produto Digital</option>
@@ -476,7 +516,7 @@ export function SellerStudio({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-[#14171F] mb-1">
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
                   Preço de Venda (Kz)
                 </label>
                 <input
@@ -487,11 +527,11 @@ export function SellerStudio({
                   value={priceAoa}
                   onChange={(e) => setPriceAoa(e.target.value)}
                   placeholder="45000"
-                  className="w-full px-3 py-2.5 rounded-lg border border-[#E7E5E0] text-sm tabular-nums focus:outline-none focus:border-[#C2410C]"
+                  className="w-full px-3 py-2.5 rounded-lg border border-[#D9E2F3] text-sm tabular-nums focus:outline-none focus:border-[#0B4FD9]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#14171F] mb-1">
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
                   Preço Anterior (opcional)
                 </label>
                 <input
@@ -501,14 +541,14 @@ export function SellerStudio({
                   value={compareAtPriceAoa}
                   onChange={(e) => setCompareAtPriceAoa(e.target.value)}
                   placeholder="55000"
-                  className="w-full px-3 py-2.5 rounded-lg border border-[#E7E5E0] text-sm tabular-nums focus:outline-none focus:border-[#C2410C]"
+                  className="w-full px-3 py-2.5 rounded-lg border border-[#D9E2F3] text-sm tabular-nums focus:outline-none focus:border-[#0B4FD9]"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-[#14171F] mb-1">
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
                   Comissão Afiliados (%)
                 </label>
                 <input
@@ -518,11 +558,11 @@ export function SellerStudio({
                   max={60}
                   value={commissionRate}
                   onChange={(e) => setCommissionRate(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-lg border border-[#E7E5E0] text-sm tabular-nums focus:outline-none focus:border-[#C2410C]"
+                  className="w-full px-3 py-2.5 rounded-lg border border-[#D9E2F3] text-sm tabular-nums focus:outline-none focus:border-[#0B4FD9]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#14171F] mb-1">
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
                   Stock Disponível
                 </label>
                 <input
@@ -532,37 +572,37 @@ export function SellerStudio({
                   max={VALIDATION_LIMITS.stockMax}
                   value={stock}
                   onChange={(e) => setStock(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-lg border border-[#E7E5E0] text-sm tabular-nums focus:outline-none focus:border-[#C2410C]"
+                  className="w-full px-3 py-2.5 rounded-lg border border-[#D9E2F3] text-sm tabular-nums focus:outline-none focus:border-[#0B4FD9]"
                 />
               </div>
             </div>
 
             {/* Real-Time Seller Earnings Calculator */}
-            <div className="rounded-xl border border-[#E7E5E0] bg-[#FAF9F7] p-4 space-y-2.5">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E7E5E0]">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#14171F]">
-                  <Calculator className="w-4 h-4 text-[#C2410C]" aria-hidden="true" />
+            <div className="rounded-xl border border-[#D9E2F3] bg-[#F5F8FF] p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#D9E2F3]">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#0F1E3D]">
+                  <Calculator className="w-4 h-4 text-[#0B4FD9]" aria-hidden="true" />
                   <span>Calculadora de Ganhos em Tempo Real</span>
                 </div>
-                <span className="text-[11px] text-[#57534E] tabular-nums">
+                <span className="text-[11px] text-[#475569] tabular-nums">
                   Margem líquida: {sellerNetPercent}%
                 </span>
               </div>
 
               <div className="space-y-1.5 text-xs">
-                <div className="flex justify-between text-[#57534E]">
+                <div className="flex justify-between text-[#475569]">
                   <span>Preço ao cliente</span>
-                  <span className="font-semibold text-[#14171F] tabular-nums">
+                  <span className="font-semibold text-[#0F1E3D] tabular-nums">
                     {formatAoa(numericPrice)}
                   </span>
                 </div>
-                <div className="flex justify-between text-[#57534E]">
+                <div className="flex justify-between text-[#475569]">
                   <span>Taxa da plataforma ({PLATFORM_FEE_RATE}%)</span>
                   <span className="text-rose-700 font-medium tabular-nums">
                     - {formatAoa(platformFeeAoa)}
                   </span>
                 </div>
-                <div className="flex justify-between text-[#57534E]">
+                <div className="flex justify-between text-[#475569]">
                   <span>Comissão do afiliado ({numericCommission}%)</span>
                   <span className="text-rose-700 font-medium tabular-nums">
                     - {formatAoa(affiliateFeeAoa)}
@@ -570,18 +610,18 @@ export function SellerStudio({
                 </div>
               </div>
 
-              <div className="pt-2.5 border-t border-[#E7E5E0] space-y-1">
+              <div className="pt-2.5 border-t border-[#D9E2F3] space-y-1">
                 <div className="flex items-baseline justify-between">
-                  <span className="text-xs font-semibold text-[#14171F]">
+                  <span className="text-xs font-semibold text-[#0F1E3D]">
                     Vendedor recebe (venda por afiliado)
                   </span>
-                  <span className="font-display text-lg font-bold text-[#C2410C] tabular-nums">
+                  <span className="font-display text-lg font-bold text-[#0B4FD9] tabular-nums">
                     {formatAoa(sellerNetWithAffiliate)}
                   </span>
                 </div>
-                <div className="flex items-baseline justify-between text-[11px] text-[#57534E]">
+                <div className="flex items-baseline justify-between text-[11px] text-[#475569]">
                   <span>Venda direta (sem afiliado)</span>
-                  <span className="font-semibold text-[#14171F] tabular-nums">
+                  <span className="font-semibold text-[#0F1E3D] tabular-nums">
                     {formatAoa(sellerNetDirect)}
                   </span>
                 </div>
@@ -590,7 +630,7 @@ export function SellerStudio({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-[#14171F] mb-1">
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
                   Nome da Loja
                 </label>
                 <input
@@ -600,18 +640,18 @@ export function SellerStudio({
                   value={sellerName}
                   onChange={(e) => setSellerName(e.target.value)}
                   placeholder="Ex: Loja Maianga"
-                  className="w-full px-3 py-2.5 rounded-lg border border-[#E7E5E0] text-sm focus:outline-none focus:border-[#C2410C]"
+                  className="w-full px-3 py-2.5 rounded-lg border border-[#D9E2F3] text-sm focus:outline-none focus:border-[#0B4FD9]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#14171F] mb-1">
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
                   Província de Origem
                 </label>
                 <select
                   value={provinceOrigin}
                   disabled={productType === 'digital'}
                   onChange={(e) => setProvinceOrigin(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-lg border border-[#E7E5E0] text-sm bg-white disabled:bg-[#F3F1EC] focus:outline-none focus:border-[#C2410C]"
+                  className="w-full px-3 py-2.5 rounded-lg border border-[#D9E2F3] text-sm bg-white disabled:bg-[#EFF4FF] focus:outline-none focus:border-[#0B4FD9]"
                 >
                   {ANGOLA_PROVINCES.map((prov) => (
                     <option key={prov} value={prov}>
@@ -623,7 +663,7 @@ export function SellerStudio({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#14171F] mb-1">Descrição</label>
+              <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">Descrição</label>
               <textarea
                 rows={3}
                 required
@@ -632,7 +672,7 @@ export function SellerStudio({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Especificações, garantia, tempo de entrega e detalhes para o cliente..."
-                className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5E0] text-sm focus:outline-none focus:border-[#C2410C]"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] text-sm focus:outline-none focus:border-[#0B4FD9]"
               />
             </div>
 
@@ -651,44 +691,47 @@ export function SellerStudio({
             <button
               type="submit"
               disabled={submitting || uploadingImage}
-              className="w-full py-3 rounded-lg bg-[#C2410C] text-white text-sm font-semibold hover:bg-[#9A3412] disabled:opacity-50 transition-colors cursor-pointer"
+              className="w-full py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] disabled:opacity-50 transition-colors cursor-pointer"
             >
               {submitting
                 ? 'A guardar...'
                 : uploadingImage
-                  ? 'A aguardar imagem...'
+                  ? 'A aguardar fotos...'
                   : editingId
                     ? 'Guardar Alterações'
                     : 'Publicar no Catálogo'}
             </button>
           </form>
 
-          <div className="lg:col-span-7 bg-white border border-[#E7E5E0] rounded-xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-[#E7E5E0] flex items-center justify-between">
-              <h2 className="font-display text-lg font-bold text-[#14171F]">
+          <div className="lg:col-span-7 bg-white border border-[#D9E2F3] rounded-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-[#D9E2F3] flex items-center justify-between">
+              <h2 className="font-display text-lg font-bold text-[#0F1E3D]">
                 Os Meus Anúncios ({sellerProducts.length})
               </h2>
             </div>
 
             {sellerProducts.length === 0 ? (
-              <div className="p-10 text-center text-sm text-[#57534E]">
+              <div className="p-10 text-center text-sm text-[#475569]">
                 Ainda não publicaste nenhum artigo com esta conta. Usa o formulário ao lado para
                 lançar o teu primeiro produto no catálogo real.
               </div>
             ) : (
-              <div className="divide-y divide-[#E7E5E0]">
+              <div className="divide-y divide-[#D9E2F3]">
                 {sellerProducts.map((item) => {
                   const netReceive = Math.round(
                     item.priceAoa * ((100 - PLATFORM_FEE_RATE - item.commissionRate) / 100)
                   );
+                  const photoCount = item.imageUrls?.length || (item.imageUrl ? 1 : 0);
                   return (
                     <div
                       key={item.id}
                       className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                     >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-xs text-[#57534E]">
+                        <div className="flex items-center gap-2 text-xs text-[#475569]">
                           <span>{CATEGORY_LABELS[item.category]}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{photoCount} foto(s)</span>
                           <span aria-hidden="true">·</span>
                           <span
                             className={
@@ -700,12 +743,12 @@ export function SellerStudio({
                             {item.status === 'active' ? 'Ativo' : 'Pausado'}
                           </span>
                         </div>
-                        <div className="text-sm font-semibold text-[#14171F] truncate mt-0.5">
+                        <div className="text-sm font-semibold text-[#0F1E3D] truncate mt-0.5">
                           {item.title}
                         </div>
-                        <div className="text-xs text-[#57534E] tabular-nums mt-0.5">
+                        <div className="text-xs text-[#475569] tabular-nums mt-0.5">
                           {formatAoa(item.priceAoa)} · Líquido c/ afiliado:{' '}
-                          <strong className="text-[#14171F]">{formatAoa(netReceive)}</strong> ·
+                          <strong className="text-[#0F1E3D]">{formatAoa(netReceive)}</strong> ·
                           Stock: {item.stock}
                         </div>
                       </div>
@@ -715,7 +758,7 @@ export function SellerStudio({
                           type="button"
                           onClick={() => startEditing(item)}
                           aria-label={`Editar ${item.title}`}
-                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E7E5E0] text-xs font-semibold text-[#14171F] hover:bg-[#FAF9F7] cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#D9E2F3] text-xs font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                           <span>Editar</span>
@@ -723,7 +766,7 @@ export function SellerStudio({
                         <button
                           type="button"
                           onClick={() => handleToggleStatus(item)}
-                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E7E5E0] text-xs font-semibold text-[#14171F] hover:bg-[#FAF9F7] cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#D9E2F3] text-xs font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
                         >
                           {item.status === 'active' ? (
                             <>
@@ -741,7 +784,7 @@ export function SellerStudio({
                           type="button"
                           onClick={() => handleDelete(item.id)}
                           aria-label={`Remover ${item.title}`}
-                          className="p-2 rounded-lg border border-[#E7E5E0] text-[#78716C] hover:text-rose-700 cursor-pointer"
+                          className="p-2 rounded-lg border border-[#D9E2F3] text-[#64748B] hover:text-rose-700 cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>

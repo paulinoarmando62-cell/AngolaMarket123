@@ -1,7 +1,14 @@
 import { useState } from 'react';
 import type { User } from 'firebase/auth';
 import { collection, doc, getDocs, limit, query, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
-import { ChevronDown, ChevronUp, LogOut, PackageCheck, ShieldCheck, UserCheck } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  LogOut,
+  PackageCheck,
+  ShieldCheck,
+  UserCheck,
+} from 'lucide-react';
 import { db, handleFirestoreError, isAdminUser, OperationType } from '../firebase';
 import type { OrderItemRecord, OrderRecord, UserPrivateInfo, UserProfile, UserRole } from '../types';
 import {
@@ -60,7 +67,7 @@ export function OrdersAndAccountView({
 
     setLoadingItemsId(orderId);
     try {
-      const snap = await getDocs(queryLimitItems(orderId));
+      const snap = await getDocs(query(collection(db, 'orders', orderId, 'items'), limit(50)));
       const items = snap.docs.map((d) => ({
         id: d.id,
         ...(d.data() as Omit<OrderItemRecord, 'id'>),
@@ -72,10 +79,6 @@ export function OrdersAndAccountView({
       setLoadingItemsId(null);
     }
   };
-
-  function queryLimitItems(orderId: string) {
-    return query(collection(db, 'orders', orderId, 'items'), limit(50));
-  }
 
   const handleSaveAccount = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,19 +133,19 @@ export function OrdersAndAccountView({
   if (!user) {
     return (
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-        <div className="max-w-md mx-auto bg-white border border-[#E7E5E0] rounded-2xl p-8 text-center space-y-4">
-          <UserCheck className="w-10 h-10 text-[#C2410C] mx-auto" strokeWidth={1.6} />
-          <h1 className="font-display text-2xl font-bold text-[#14171F]">
-            Acede à tua conta AngolaMarket
+        <div className="max-w-md mx-auto bg-white border border-[#D9E2F3] rounded-2xl p-8 text-center space-y-4">
+          <UserCheck className="w-10 h-10 text-[#0B4FD9] mx-auto" strokeWidth={1.6} />
+          <h1 className="font-display text-2xl font-bold text-[#0F1E3D]">
+            Acede à tua Conta AngolaMarket
           </h1>
-          <p className="text-sm text-[#57534E] leading-relaxed">
-            Acompanha as tuas encomendas, guarda moradas de entrega em Angola e configura o teu IBAN
-            para receber comissões de afiliado ou vendas.
+          <p className="text-sm text-[#475569] leading-relaxed">
+            Acompanha as tuas encomendas, guarda a tua morada em Angola e acede ao painel do
+            vendedor e afiliados.
           </p>
           <button
             type="button"
             onClick={onSignIn}
-            className="w-full py-3 rounded-lg bg-[#C2410C] text-white text-sm font-semibold hover:bg-[#9A3412] transition-colors cursor-pointer"
+            className="w-full py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
           >
             Entrar com Conta Google
           </button>
@@ -153,17 +156,17 @@ export function OrdersAndAccountView({
 
   return (
     <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#E7E5E0] pb-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#D9E2F3] pb-6">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-wider text-[#C2410C]">
-            Área Pessoal
+          <div className="text-xs font-semibold uppercase tracking-wider text-[#0B4FD9]">
+            Área do Cliente & Parceiro
           </div>
-          <h1 className="font-display text-3xl font-bold text-[#14171F] mt-1">
-            Olá, {profile?.displayName || user.displayName || 'Cliente'}
+          <h1 className="font-display text-3xl font-bold text-[#0F1E3D] mt-1">
+            {profile?.displayName || user.displayName || 'Minha Conta'}
           </h1>
-          <p className="text-sm text-[#57534E] mt-0.5">
-            {user.email} · Código AngolaMarket Associados:{' '}
-            <span className="font-mono font-semibold text-[#14171F]">
+          <p className="text-sm text-[#475569] mt-1">
+            {user.email} · Código afiliado:{' '}
+            <span className="font-mono font-semibold text-[#0F1E3D]">
               {profile?.affiliateCode || '—'}
             </span>
           </p>
@@ -174,16 +177,16 @@ export function OrdersAndAccountView({
             <button
               type="button"
               onClick={onOpenAdmin}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#C2410C] text-white text-xs font-semibold hover:bg-[#9A3412] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#0B2252] text-white text-xs font-semibold hover:bg-[#0B4FD9] transition-colors cursor-pointer"
             >
               <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-              <span>Painel de Administração</span>
+              <span>Painel Admin</span>
             </button>
           )}
           <button
             type="button"
             onClick={onSignOut}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[#E7E5E0] bg-white text-xs font-semibold text-[#14171F] hover:bg-[#FAF9F7] cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[#D9E2F3] bg-white text-xs font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
           >
             <LogOut className="w-4 h-4" aria-hidden="true" />
             <span>Terminar Sessão</span>
@@ -192,22 +195,145 @@ export function OrdersAndAccountView({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        <div className="lg:col-span-7 bg-white border border-[#E7E5E0] rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-[#E7E5E0] flex items-center justify-between">
+        <form
+          onSubmit={handleSaveAccount}
+          className="lg:col-span-5 bg-white border border-[#D9E2F3] rounded-xl p-6 space-y-4"
+        >
+          <h2 className="font-display text-lg font-bold text-[#0F1E3D] pb-2 border-b border-[#EFF4FF]">
+            Meus Dados & Morada
+          </h2>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
+              Nome Completo
+            </label>
+            <input
+              type="text"
+              required
+              maxLength={80}
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] text-sm focus:outline-none focus:border-[#0B4FD9]"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
+                Perfil Principal
+              </label>
+              <select
+                value={role}
+                onChange={(e) => setRole(e.target.value as UserRole)}
+                className="w-full px-3 py-2.5 rounded-lg border border-[#D9E2F3] text-sm bg-white focus:outline-none focus:border-[#0B4FD9]"
+              >
+                <option value="buyer">Comprador</option>
+                <option value="seller">Vendedor</option>
+                <option value="affiliate">Afiliado</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
+                Nome da Loja (opcional)
+              </label>
+              <input
+                type="text"
+                maxLength={80}
+                value={storeName}
+                onChange={(e) => setStoreName(e.target.value)}
+                placeholder="Ex: Loja Luanda Sul"
+                className="w-full px-3 py-2.5 rounded-lg border border-[#D9E2F3] text-sm focus:outline-none focus:border-[#0B4FD9]"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">Telefone</label>
+              <input
+                type="tel"
+                maxLength={30}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+244 923 000 000"
+                className="w-full px-3 py-2.5 rounded-lg border border-[#D9E2F3] text-sm focus:outline-none focus:border-[#0B4FD9]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">Província</label>
+              <select
+                value={province}
+                onChange={(e) => setProvince(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-lg border border-[#D9E2F3] text-sm bg-white focus:outline-none focus:border-[#0B4FD9]"
+              >
+                {ANGOLA_PROVINCES.map((prov) => (
+                  <option key={prov} value={prov}>
+                    {prov}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
+              IBAN (para saques)
+            </label>
+            <input
+              type="text"
+              maxLength={40}
+              value={iban}
+              onChange={(e) => setIban(e.target.value)}
+              placeholder="AO06 0040 0000 ..."
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] text-sm font-mono focus:outline-none focus:border-[#0B4FD9]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
+              Endereço Padrão de Entrega
+            </label>
+            <input
+              type="text"
+              maxLength={240}
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder="Rua, bairro, município..."
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] text-sm focus:outline-none focus:border-[#0B4FD9]"
+            />
+          </div>
+
+          {savedNotice && (
+            <div className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
+              {savedNotice}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={saving}
+            className="w-full py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] disabled:opacity-50 transition-colors cursor-pointer"
+          >
+            {saving ? 'A guardar...' : 'Guardar Dados da Conta'}
+          </button>
+        </form>
+
+        <div className="lg:col-span-7 bg-white border border-[#D9E2F3] rounded-xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-[#D9E2F3] flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <PackageCheck className="w-5 h-5 text-[#C2410C]" aria-hidden="true" />
-              <h2 className="font-display text-lg font-bold text-[#14171F]">
-                Meus Pedidos ({orders.length})
+              <PackageCheck className="w-5 h-5 text-[#0B4FD9]" aria-hidden="true" />
+              <h2 className="font-display text-lg font-bold text-[#0F1E3D]">
+                As Minhas Encomendas ({orders.length})
               </h2>
             </div>
           </div>
 
           {orders.length === 0 ? (
-            <div className="p-10 text-center text-sm text-[#57534E]">
+            <div className="p-10 text-center text-sm text-[#475569]">
               Ainda não efetuaste nenhuma encomenda nesta conta.
             </div>
           ) : (
-            <div className="divide-y divide-[#E7E5E0]">
+            <div className="divide-y divide-[#D9E2F3]">
               {orders.map((order) => {
                 const statusInfo = ORDER_STATUS_LABELS[order.status];
                 const canCancel = order.status === 'pending' || order.status === 'paid';
@@ -217,10 +343,10 @@ export function OrdersAndAccountView({
                   <div key={order.id} className="p-6 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <div className="font-mono text-sm font-bold text-[#14171F]">
+                        <div className="font-mono text-sm font-bold text-[#0F1E3D]">
                           {order.orderCode}
                         </div>
-                        <div className="text-xs text-[#57534E] mt-0.5">
+                        <div className="text-xs text-[#475569] mt-0.5">
                           {order.itemsCount} {order.itemsCount === 1 ? 'artigo' : 'artigos'} ·{' '}
                           {PAYMENT_METHOD_LABELS[order.paymentMethod].name} · {order.province}
                         </div>
@@ -232,19 +358,19 @@ export function OrdersAndAccountView({
                         >
                           {statusInfo.label}
                         </span>
-                        <span className="font-bold text-sm text-[#14171F] tabular-nums">
+                        <span className="font-bold text-sm text-[#0F1E3D] tabular-nums">
                           {formatAoa(order.totalAoa)}
                         </span>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#57534E] pt-2 border-t border-[#F3F1EC]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#475569] pt-2 border-t border-[#EFF4FF]">
                       <span>Entrega: {order.deliveryAddress}</span>
                       <div className="flex items-center gap-4">
                         <button
                           type="button"
                           onClick={() => handleToggleItems(order.id)}
-                          className="inline-flex items-center gap-1 font-semibold text-[#14171F] hover:text-[#C2410C] cursor-pointer"
+                          className="inline-flex items-center gap-1 font-semibold text-[#0F1E3D] hover:text-[#0B4FD9] cursor-pointer"
                         >
                           <span>{isExpanded ? 'Ocultar artigos' : 'Ver artigos'}</span>
                           {isExpanded ? (
@@ -266,16 +392,16 @@ export function OrdersAndAccountView({
                     </div>
 
                     {isExpanded && (
-                      <div className="mt-2 pt-3 border-t border-[#F3F1EC] space-y-2 text-xs">
+                      <div className="mt-2 pt-3 border-t border-[#EFF4FF] space-y-2 text-xs">
                         {loadingItemsId === order.id ? (
-                          <div className="text-[#57534E]">A carregar artigos...</div>
+                          <div className="text-[#475569]">A carregar artigos...</div>
                         ) : items.length === 0 ? (
-                          <div className="text-[#57534E]">Sem detalhes de artigos registados.</div>
+                          <div className="text-[#475569]">Sem detalhes de artigos registados.</div>
                         ) : (
                           items.map((it) => (
                             <div
                               key={it.id}
-                              className="flex items-center justify-between text-[#14171F]"
+                              className="flex items-center justify-between text-[#0F1E3D]"
                             >
                               <span>
                                 {it.quantity}× {it.title}
@@ -294,127 +420,6 @@ export function OrdersAndAccountView({
             </div>
           )}
         </div>
-
-        <form
-          onSubmit={handleSaveAccount}
-          className="lg:col-span-5 bg-white border border-[#E7E5E0] rounded-xl p-6 space-y-4"
-        >
-          <h2 className="font-display text-lg font-bold text-[#14171F] pb-2 border-b border-[#F3F1EC]">
-            Dados de Entrega & Pagamentos
-          </h2>
-
-          <div>
-            <label className="block text-xs font-semibold text-[#14171F] mb-1">Nome</label>
-            <input
-              type="text"
-              required
-              maxLength={80}
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5E0] text-sm focus:outline-none focus:border-[#C2410C]"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-[#14171F] mb-1">
-                Perfil Principal
-              </label>
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value as UserRole)}
-                className="w-full px-3 py-2.5 rounded-lg border border-[#E7E5E0] text-sm bg-white focus:outline-none focus:border-[#C2410C]"
-              >
-                <option value="buyer">Comprador</option>
-                <option value="seller">Vendedor</option>
-                <option value="affiliate">Afiliado</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-[#14171F] mb-1">
-                Nome da Loja (opcional)
-              </label>
-              <input
-                type="text"
-                maxLength={80}
-                value={storeName}
-                onChange={(e) => setStoreName(e.target.value)}
-                placeholder="Ex: Loja Luanda Sul"
-                className="w-full px-3 py-2.5 rounded-lg border border-[#E7E5E0] text-sm focus:outline-none focus:border-[#C2410C]"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-[#14171F] mb-1">Telefone</label>
-              <input
-                type="tel"
-                maxLength={30}
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="+244 923 000 000"
-                className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5E0] text-sm focus:outline-none focus:border-[#C2410C]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-[#14171F] mb-1">Província</label>
-              <select
-                value={province}
-                onChange={(e) => setProvince(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-lg border border-[#E7E5E0] text-sm bg-white focus:outline-none focus:border-[#C2410C]"
-              >
-                {ANGOLA_PROVINCES.map((prov) => (
-                  <option key={prov} value={prov}>
-                    {prov}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-[#14171F] mb-1">
-              Endereço Padrão
-            </label>
-            <input
-              type="text"
-              maxLength={240}
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              placeholder="Rua, bairro, município..."
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5E0] text-sm focus:outline-none focus:border-[#C2410C]"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-[#14171F] mb-1">
-              IBAN (para receber comissões / vendas)
-            </label>
-            <input
-              type="text"
-              maxLength={40}
-              value={iban}
-              onChange={(e) => setIban(e.target.value)}
-              placeholder="AO06 0040 0000 ..."
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5E0] text-sm font-mono focus:outline-none focus:border-[#C2410C]"
-            />
-          </div>
-
-          {savedNotice && (
-            <div className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
-              {savedNotice}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={saving}
-            className="w-full py-3 rounded-lg bg-[#14171F] text-white text-sm font-semibold hover:bg-[#C2410C] disabled:opacity-50 transition-colors cursor-pointer"
-          >
-            {saving ? 'A guardar...' : 'Guardar Dados da Conta'}
-          </button>
-        </form>
       </div>
     </section>
   );

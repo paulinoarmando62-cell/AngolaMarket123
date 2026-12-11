@@ -66,13 +66,13 @@ export function AffiliateHub({
     <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         <div className="lg:col-span-7 space-y-4">
-          <div className="text-xs font-semibold uppercase tracking-wider text-[#C2410C]">
+          <div className="text-xs font-semibold uppercase tracking-wider text-[#0B4FD9]">
             Programa AngolaMarket Associados
           </div>
-          <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#14171F] tracking-tight">
+          <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#0F1E3D] tracking-tight">
             Promove produtos em Angola e ganha até 60% por venda.
           </h1>
-          <p className="text-base text-[#57534E] leading-relaxed max-w-2xl">
+          <p className="text-base text-[#475569] leading-relaxed max-w-2xl">
             Escolhe qualquer produto físico ou curso publicado no catálogo, gera o teu link
             exclusivo e partilha no WhatsApp, Instagram ou TikTok. Cada compra registada com o teu
             código fica associada à tua conta.
@@ -80,15 +80,15 @@ export function AffiliateHub({
 
           <div className="pt-2 flex flex-wrap items-center gap-3">
             {user ? (
-              <div className="inline-flex items-center gap-3 px-4 py-2.5 rounded-lg bg-white border border-[#E7E5E0]">
-                <span className="text-xs text-[#57534E]">O teu código:</span>
-                <span className="font-mono text-sm font-semibold text-[#14171F]">
+              <div className="inline-flex items-center gap-3 px-4 py-2.5 rounded-lg bg-white border border-[#D9E2F3]">
+                <span className="text-xs text-[#475569]">O teu código:</span>
+                <span className="font-mono text-sm font-semibold text-[#0F1E3D]">
                   {affiliateCode}
                 </span>
                 <button
                   type="button"
                   onClick={() => handleCopy('code', affiliateCode)}
-                  className="text-xs font-semibold text-[#C2410C] hover:underline cursor-pointer"
+                  className="text-xs font-semibold text-[#0B4FD9] hover:underline cursor-pointer"
                 >
                   {copiedId === 'code' ? 'Copiado' : 'Copiar'}
                 </button>
@@ -97,7 +97,7 @@ export function AffiliateHub({
               <button
                 type="button"
                 onClick={onRequireAuth}
-                className="px-5 py-3 rounded-lg bg-[#C2410C] text-white text-sm font-semibold hover:bg-[#9A3412] transition-colors cursor-pointer"
+                className="px-5 py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
               >
                 Entrar para Ativar Conta de Afiliado
               </button>
@@ -105,23 +105,23 @@ export function AffiliateHub({
           </div>
         </div>
 
-        <div className="lg:col-span-5 bg-white border border-[#E7E5E0] rounded-xl p-6 space-y-5">
+        <div className="lg:col-span-5 bg-white border border-[#D9E2F3] rounded-xl p-6 space-y-5">
           <div>
-            <h2 className="font-display text-lg font-bold text-[#14171F]">
+            <h2 className="font-display text-lg font-bold text-[#0F1E3D]">
               Simulador de Comissões
             </h2>
-            <p className="text-xs text-[#57534E] mt-0.5">
+            <p className="text-xs text-[#475569] mt-0.5">
               Estima o teu ganho mensal com vendas orgânicas ou tráfego pago.
             </p>
           </div>
 
           {products.length === 0 ? (
-            <div className="py-4 text-xs text-[#57534E] space-y-3">
+            <div className="py-4 text-xs text-[#475569] space-y-3">
               <p>Ainda não existem produtos publicados no catálogo para simular comissões.</p>
               <button
                 type="button"
                 onClick={onOpenSeller}
-                className="px-4 py-2 rounded-lg bg-[#14171F] text-white text-xs font-semibold cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
               >
                 Publicar Primeiro Produto
               </button>
@@ -129,13 +129,13 @@ export function AffiliateHub({
           ) : (
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-[#14171F] mb-1">
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
                   Produto para promover
                 </label>
                 <select
                   value={selectedProd?.id || ''}
                   onChange={(e) => setSelectedProdId(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-lg border border-[#E7E5E0] text-sm bg-white focus:outline-none focus:border-[#C2410C]"
+                  className="w-full px-3 py-2.5 rounded-lg border border-[#D9E2F3] text-sm bg-white focus:outline-none focus:border-[#0B4FD9]"
                 >
                   {products.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -147,8 +147,8 @@ export function AffiliateHub({
 
               <div>
                 <div className="flex justify-between text-xs mb-1.5">
-                  <span className="font-semibold text-[#14171F]">Vendas por mês</span>
-                  <span className="font-mono font-semibold text-[#C2410C] tabular-nums">
+                  <span className="font-semibold text-[#0F1E3D]">Vendas por mês</span>
+                  <span className="font-mono font-semibold text-[#0B4FD9] tabular-nums">
                     {salesSim} vendas
                   </span>
                 </div>
@@ -158,13 +158,13 @@ export function AffiliateHub({
                   max={100}
                   value={salesSim}
                   onChange={(e) => setSalesSim(Number(e.target.value))}
-                  className="w-full accent-[#C2410C]"
+                  className="w-full accent-[#0B4FD9]"
                 />
               </div>
 
-              <div className="pt-4 border-t border-[#E7E5E0] flex items-baseline justify-between">
-                <span className="text-xs text-[#57534E]">Rendimento estimado</span>
-                <span className="font-display text-2xl font-bold text-[#14171F] tabular-nums">
+              <div className="pt-4 border-t border-[#D9E2F3] flex items-baseline justify-between">
+                <span className="text-xs text-[#475569]">Rendimento estimado</span>
+                <span className="font-display text-2xl font-bold text-[#0F1E3D] tabular-nums">
                   {formatAoa(simulatedEarnings)}
                 </span>
               </div>
@@ -174,54 +174,54 @@ export function AffiliateHub({
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-[#E7E5E0] rounded-xl p-5">
-          <div className="text-xs text-[#57534E]">Links Gerados</div>
-          <div className="font-display text-2xl font-bold text-[#14171F] mt-1 tabular-nums">
+        <div className="bg-white border border-[#D9E2F3] rounded-xl p-5">
+          <div className="text-xs text-[#475569]">Links Gerados</div>
+          <div className="font-display text-2xl font-bold text-[#0F1E3D] mt-1 tabular-nums">
             {links.length}
           </div>
         </div>
-        <div className="bg-white border border-[#E7E5E0] rounded-xl p-5">
-          <div className="text-xs text-[#57534E]">Cliques Registados</div>
-          <div className="font-display text-2xl font-bold text-[#14171F] mt-1 tabular-nums">
+        <div className="bg-white border border-[#D9E2F3] rounded-xl p-5">
+          <div className="text-xs text-[#475569]">Cliques Registados</div>
+          <div className="font-display text-2xl font-bold text-[#0F1E3D] mt-1 tabular-nums">
             {totalClicks}
           </div>
         </div>
-        <div className="bg-white border border-[#E7E5E0] rounded-xl p-5">
-          <div className="text-xs text-[#57534E]">Comissão Média</div>
-          <div className="font-display text-2xl font-bold text-[#14171F] mt-1 tabular-nums">
+        <div className="bg-white border border-[#D9E2F3] rounded-xl p-5">
+          <div className="text-xs text-[#475569]">Comissão Média</div>
+          <div className="font-display text-2xl font-bold text-[#0F1E3D] mt-1 tabular-nums">
             {avgCommission}%
           </div>
         </div>
-        <div className="bg-white border border-[#E7E5E0] rounded-xl p-5">
-          <div className="text-xs text-[#57534E]">Comissões Acumuladas</div>
-          <div className="font-display text-2xl font-bold text-[#C2410C] mt-1 tabular-nums">
+        <div className="bg-[#0B4FD9] text-white rounded-xl p-5 shadow-sm">
+          <div className="text-xs text-white/80">Comissões Acumuladas</div>
+          <div className="font-display text-2xl font-bold text-white mt-1 tabular-nums">
             {formatAoa(totalEarnings)}
           </div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        <div className="lg:col-span-7 bg-white border border-[#E7E5E0] rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-[#E7E5E0] flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold text-[#14171F]">
+        <div className="lg:col-span-7 bg-white border border-[#D9E2F3] rounded-xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-[#D9E2F3] flex items-center justify-between">
+            <h2 className="font-display text-lg font-bold text-[#0F1E3D]">
               Catálogo Disponível para Afiliação
             </h2>
-            <span className="text-xs text-[#57534E] tabular-nums">{products.length} ofertas</span>
+            <span className="text-xs text-[#475569] tabular-nums">{products.length} ofertas</span>
           </div>
 
           {products.length === 0 ? (
-            <div className="p-8 text-center text-sm text-[#57534E] space-y-3">
+            <div className="p-8 text-center text-sm text-[#475569] space-y-3">
               <p>Sem produtos publicados no momento. Publica um artigo no painel Vender.</p>
               <button
                 type="button"
                 onClick={onOpenSeller}
-                className="px-4 py-2 rounded-lg bg-[#C2410C] text-white text-xs font-semibold cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
               >
                 Ir para Painel do Vendedor
               </button>
             </div>
           ) : (
-            <div className="divide-y divide-[#E7E5E0]">
+            <div className="divide-y divide-[#D9E2F3]">
               {products.map((product) => {
                 const commissionAoa = Math.round((product.priceAoa * product.commissionRate) / 100);
                 return (
@@ -230,19 +230,19 @@ export function AffiliateHub({
                     className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                   >
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold text-[#14171F] truncate">
+                      <div className="text-sm font-semibold text-[#0F1E3D] truncate">
                         {product.title}
                       </div>
-                      <div className="text-xs text-[#57534E] mt-0.5 tabular-nums">
+                      <div className="text-xs text-[#475569] mt-0.5 tabular-nums">
                         Preço: {formatAoa(product.priceAoa)} · Comissão: {product.commissionRate}% (
-                        <strong className="text-[#14171F]">{formatAoa(commissionAoa)}</strong>)
+                        <strong className="text-[#0B4FD9]">{formatAoa(commissionAoa)}</strong>)
                       </div>
                     </div>
                     <button
                       type="button"
                       disabled={creatingId === product.id}
                       onClick={() => handleGenerate(product)}
-                      className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#14171F] text-white text-xs font-semibold hover:bg-[#C2410C] transition-colors whitespace-nowrap cursor-pointer min-h-[38px]"
+                      className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] transition-colors whitespace-nowrap cursor-pointer min-h-[38px]"
                     >
                       {copiedId === product.id ? (
                         <>
@@ -263,43 +263,43 @@ export function AffiliateHub({
           )}
         </div>
 
-        <div className="lg:col-span-5 bg-white border border-[#E7E5E0] rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-[#E7E5E0]">
-            <h2 className="font-display text-lg font-bold text-[#14171F]">
+        <div className="lg:col-span-5 bg-white border border-[#D9E2F3] rounded-xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-[#D9E2F3]">
+            <h2 className="font-display text-lg font-bold text-[#0F1E3D]">
               Os Meus Links Rastreados
             </h2>
           </div>
 
           {!user ? (
             <div className="p-8 text-center space-y-3">
-              <p className="text-sm text-[#57534E]">
+              <p className="text-sm text-[#475569]">
                 Inicia sessão para guardar e acompanhar cliques dos teus links de afiliado.
               </p>
               <button
                 type="button"
                 onClick={onRequireAuth}
-                className="px-4 py-2 rounded-lg bg-[#C2410C] text-white text-xs font-semibold cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
               >
                 Entrar com Google
               </button>
             </div>
           ) : links.length === 0 ? (
-            <div className="p-8 text-center text-sm text-[#57534E]">
+            <div className="p-8 text-center text-sm text-[#475569]">
               Ainda não guardaste links rastreados. Seleciona um produto ao lado para gerar o teu
               link.
             </div>
           ) : (
-            <div className="divide-y divide-[#E7E5E0]">
+            <div className="divide-y divide-[#D9E2F3]">
               {links.map((link) => {
                 const shareUrl = `${window.location.origin}/?ref=${link.affiliateCode}&prod=${link.productId}`;
                 return (
                   <div key={link.id} className="p-5 space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="text-sm font-semibold text-[#14171F]">
+                        <div className="text-sm font-semibold text-[#0F1E3D]">
                           {link.productTitle}
                         </div>
-                        <div className="text-xs text-[#57534E] tabular-nums mt-0.5">
+                        <div className="text-xs text-[#475569] tabular-nums mt-0.5">
                           {link.clicks} cliques · {link.commissionRate}% comissão
                         </div>
                       </div>
@@ -307,7 +307,7 @@ export function AffiliateHub({
                         type="button"
                         onClick={() => onDeleteLink(link.id)}
                         aria-label="Eliminar link"
-                        className="text-[#78716C] hover:text-rose-700 p-1 cursor-pointer"
+                        className="text-[#64748B] hover:text-rose-700 p-1 cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -317,7 +317,7 @@ export function AffiliateHub({
                       <button
                         type="button"
                         onClick={() => handleCopy(link.id, shareUrl)}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-[#E7E5E0] text-xs font-semibold text-[#14171F] hover:bg-[#FAF9F7] cursor-pointer"
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-[#D9E2F3] text-xs font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
                       >
                         {copiedId === link.id ? (
                           <Check className="w-3.5 h-3.5 text-emerald-700" />
@@ -329,7 +329,7 @@ export function AffiliateHub({
                       <button
                         type="button"
                         onClick={() => onSimulateClick(link)}
-                        className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-[#E7E5E0] text-xs font-semibold text-[#57534E] hover:text-[#14171F] cursor-pointer"
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-[#D9E2F3] text-xs font-semibold text-[#475569] hover:text-[#0B4FD9] cursor-pointer"
                         title="Registar clique de teste"
                       >
                         <MousePointerClick className="w-3.5 h-3.5" />
@@ -337,7 +337,7 @@ export function AffiliateHub({
                       </button>
                       <a
                         href={shareUrl}
-                        className="p-2 rounded-lg border border-[#E7E5E0] text-[#57534E] hover:text-[#14171F]"
+                        className="p-2 rounded-lg border border-[#D9E2F3] text-[#475569] hover:text-[#0B4FD9]"
                         aria-label="Abrir link"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />

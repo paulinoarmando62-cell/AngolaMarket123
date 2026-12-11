@@ -45,6 +45,8 @@ export const VALIDATION_LIMITS = {
   ibanMax: 40,
   affiliateCodeMin: 4,
   affiliateCodeMax: 32,
+  reviewCommentMin: 5,
+  reviewCommentMax: 600,
 } as const;
 
 export interface Product {
@@ -61,10 +63,22 @@ export interface Product {
   sellerName: string;
   provinceOrigin: string;
   imageUrl?: string;
+  imageUrls?: string[];
   svgVariant?: string;
   featured?: boolean;
   status: 'active' | 'paused';
   isBundled?: boolean;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface ProductReview {
+  id: string;
+  productId: string;
+  authorId: string;
+  authorName: string;
+  rating: number;
+  comment: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -137,6 +151,31 @@ export interface AffiliateLinkRecord {
   clicks: number;
   conversions: number;
   earningsAoa: number;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export type WithdrawalMethod = 'iban' | 'multicaixa_express' | 'paypay';
+
+export type WithdrawalStatus = 'pending' | 'approved' | 'paid' | 'cancelled';
+
+export interface WalletRecord {
+  uid: string;
+  sellerBalanceAoa: number;
+  affiliateBalanceAoa: number;
+  totalWithdrawnAoa: number;
+  updatedAt?: Timestamp;
+}
+
+export interface WithdrawalRecord {
+  id: string;
+  uid: string;
+  userName: string;
+  amountAoa: number;
+  method: WithdrawalMethod;
+  destination: string;
+  status: WithdrawalStatus;
+  note?: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }

@@ -1,4 +1,10 @@
-import type { OrderStatus, PaymentMethod, ProductCategory } from '../types';
+import type {
+  OrderStatus,
+  PaymentMethod,
+  ProductCategory,
+  WithdrawalMethod,
+  WithdrawalStatus,
+} from '../types';
 
 export function formatAoa(amount: number): string {
   return (
@@ -44,6 +50,19 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, { label: string; tone: str
   preparing: { label: 'Em Preparação', tone: 'text-sky-800 bg-sky-50 border-sky-200' },
   shipped: { label: 'Em Rota de Entrega', tone: 'text-indigo-800 bg-indigo-50 border-indigo-200' },
   delivered: { label: 'Entregue', tone: 'text-emerald-900 bg-emerald-100 border-emerald-300' },
+  cancelled: { label: 'Cancelado', tone: 'text-rose-800 bg-rose-50 border-rose-200' },
+};
+
+export const WITHDRAWAL_METHOD_LABELS: Record<WithdrawalMethod, string> = {
+  iban: 'Transferência Bancária (IBAN)',
+  multicaixa_express: 'Multicaixa Express',
+  paypay: 'PayPay AO',
+};
+
+export const WITHDRAWAL_STATUS_LABELS: Record<WithdrawalStatus, { label: string; tone: string }> = {
+  pending: { label: 'Pendente', tone: 'text-amber-800 bg-amber-50 border-amber-200' },
+  approved: { label: 'Aprovado', tone: 'text-sky-800 bg-sky-50 border-sky-200' },
+  paid: { label: 'Pago', tone: 'text-emerald-900 bg-emerald-100 border-emerald-300' },
   cancelled: { label: 'Cancelado', tone: 'text-rose-800 bg-rose-50 border-rose-200' },
 };
 
