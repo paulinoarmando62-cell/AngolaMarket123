@@ -1,10 +1,24 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { collection, doc, serverTimestamp, writeBatch } from 'firebase/firestore';
-import { CheckCircle2, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
+import { CheckCircle2, Minus, Plus, ShoppingBag, Tag, Trash2, X } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import type { CartItem, OrderRecord, PaymentMethod, UserPrivateInfo } from '../types';
-import { ANGOLA_PROVINCES, formatAoa, PAYMENT_METHOD_LABELS, sanitizeId } from '../utils/format';
+import type {
+  CartItem,
+  CouponRecord,
+  OrderRecord,
+  PaymentMethod,
+  UserPrivateInfo,
+} from '../types';
+import {
+  ANGOLA_PROVINCES,
+  calculateCouponDiscount,
+  formatAoa,
+  PAYMENT_METHOD_LABELS,
+  sanitizeId,
+  STARTER_COUPONS,
+  type CouponCandidate,
+} from '../utils/format';
 import { ProductMedia } from './ProductMedia';
 
 interface CartDrawerProps {
@@ -12,7 +26,9 @@ interface CartDrawerProps {
   items: CartItem[];
   user: User | null;
   privateInfo: UserPrivateInfo | null;
+  coupons: CouponRecord[];
   initialReferralCode: string;
+  initialCouponCode?: string;
   onClose: () => void;
   onUpdateQty: (productId: string, delta: number) => void;
   onRemoveItem: (productId: string) => void;
@@ -26,7 +42,9 @@ export function CartDrawer({
   items,
   user,
   privateInfo,
+  coupons,
   initialReferralCode,
+  initialCouponCode = '',
   onClose,
   onUpdateQty,
   onRemoveItem,
@@ -41,17 +59,64 @@ export function CartDrawer({
   const [deliveryAddress, setDeliveryAddress] = useState(privateInfo?.address || '');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('multicaixa_express');
   const [affiliateCode, setAffiliateCode] = useState(initialReferralCode);
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<CouponCandidate | null>(null);
+  const [couponMsg, setCouponMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
 
-  if (!open) return null;
+  const availableCoupons: CouponCandidate[] =
+    coupons.length > 0 ? coupons.filter((c) => c.active) : STARTER_COUPONS;
 
   const subtotalAoa = items.reduce((sum, item) => sum + item.product.priceAoa * item.quantity, 0);
   const hasPhysical = items.some((i) => i.product.productType === 'fisico');
   const shippingAoa = !hasPhysical ? 0 : subtotalAoa >= 150000 ? 0 : province === 'Luanda' ? 2500 : 5500;
-  const totalAoa = subtotalAoa + shippingAoa;
+  const discountAoa = appliedCoupon ? calculateCouponDiscount(appliedCoupon, subtotalAoa) : 0;
+  const totalAoa = Math.max(0, subtotalAoa + shippingAoa - discountAoa);
   const totalCount = items.reduce((sum, item) => sum + item.quantity, 0);
+
+  useEffect(() => {
+    if (initialCouponCode) {
+      setCouponInput(initialCouponCode.toUpperCase());
+      const found = availableCoupons.find(
+        (c) => c.code.toUpperCase() === initialCouponCode.trim().toUpperCase()
+      );
+      if (found) {
+        setAppliedCoupon(found);
+        setCouponMsg(
+          subtotalAoa < found.minOrderAoa
+            ? `Cupão ${found.code} selecionado (mínimo ${formatAoa(found.minOrderAoa)}).`
+            : `Cupão ${found.code} aplicado!`
+        );
+      }
+    }
+  }, [initialCouponCode]);
+
+  if (!open) return null;
+
+  const handleApplyCoupon = () => {
+    const clean = couponInput.trim().toUpperCase();
+    setCouponMsg('');
+    if (!clean) {
+      setAppliedCoupon(null);
+      return;
+    }
+    const found = availableCoupons.find((c) => c.code.toUpperCase() === clean);
+    if (!found) {
+      setAppliedCoupon(null);
+      setCouponMsg('Cupão inválido ou expirado.');
+      return;
+    }
+    setAppliedCoupon(found);
+    if (subtotalAoa < found.minOrderAoa) {
+      setCouponMsg(
+        `Este cupão requer compra mínima de ${formatAoa(found.minOrderAoa)} no subtotal.`
+      );
+    } else {
+      setCouponMsg(`Cupão ${found.code} aplicado!`);
+    }
+  };
 
   const startCheckout = () => {
     setErrorMsg('');
@@ -92,7 +157,7 @@ export function CartDrawer({
     setSubmitting(true);
     const orderDocRef = doc(collection(db, 'orders'));
     const orderId = sanitizeId(orderDocRef.id);
-    const orderCode = `KIK-${Math.floor(100000 + Math.random() * 900000)}`;
+    const orderCode = `AMK-${Math.floor(100000 + Math.random() * 900000)}`;
     const paymentRef =
       paymentMethod === 'referencia'
         ? `ENT 00412 · REF ${Math.floor(100000000 + Math.random() * 900000000)}`
@@ -103,10 +168,14 @@ export function CartDrawer({
             : 'PAGAMENTO NA ENTREGA';
 
     const status = paymentMethod === 'multicaixa_express' || paymentMethod === 'paypay' ? 'paid' : 'pending';
+    const sellerIds = Array.from(
+      new Set(items.map((i) => sanitizeId(i.product.sellerId)).filter(Boolean))
+    ).slice(0, 20);
 
     const orderPayload = {
       orderCode,
       buyerId: user.uid,
+      ...(sellerIds.length > 0 ? { sellerIds } : {}),
       buyerName: cleanName,
       buyerPhone: cleanPhone,
       province,
@@ -116,6 +185,9 @@ export function CartDrawer({
       status,
       subtotalAoa,
       shippingAoa,
+      ...(discountAoa > 0 && appliedCoupon
+        ? { discountAoa, couponCode: appliedCoupon.code.slice(0, 32) }
+        : {}),
       totalAoa,
       itemsCount: totalCount,
       ...(cleanRefCode ? { affiliateCode: cleanRefCode } : {}),
@@ -133,6 +205,7 @@ export function CartDrawer({
         batch.set(doc(db, 'orders', orderId, 'items', itemId), {
           orderId,
           buyerId: user.uid,
+          sellerId: sanitizeId(item.product.sellerId),
           productId: cleanProdId,
           title: item.product.title.slice(0, 120),
           productType: item.product.productType,
@@ -149,6 +222,7 @@ export function CartDrawer({
         id: orderId,
         orderCode,
         buyerId: user.uid,
+        sellerIds,
         buyerName: cleanName,
         buyerPhone: cleanPhone,
         province,
@@ -158,6 +232,9 @@ export function CartDrawer({
         status,
         subtotalAoa,
         shippingAoa,
+        ...(discountAoa > 0 && appliedCoupon
+          ? { discountAoa, couponCode: appliedCoupon.code.slice(0, 32) }
+          : {}),
         totalAoa,
         itemsCount: totalCount,
         ...(cleanRefCode ? { affiliateCode: cleanRefCode } : {}),
@@ -166,6 +243,9 @@ export function CartDrawer({
       setConfirmedOrder(localConfirmed);
       onOrderCreated(localConfirmed);
       onClearCart();
+      setAppliedCoupon(null);
+      setCouponInput('');
+      setCouponMsg('');
       setStep('confirmed');
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `orders/${orderId}`);
@@ -183,12 +263,12 @@ export function CartDrawer({
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-[#0B2252]/55 backdrop-blur-[2px]">
       <div
-        className="w-full max-w-lg bg-white h-full flex flex-col border-l border-[#D9E2F3] shadow-2xl"
+        className="w-full sm:max-w-lg bg-white h-[100dvh] flex flex-col sm:border-l border-[#D9E2F3] shadow-2xl"
         role="dialog"
         aria-modal="true"
         aria-label="Carrinho de compras"
       >
-        <div className="px-6 py-4 border-b border-[#D9E2F3] flex items-center justify-between">
+        <div className="px-4 sm:px-6 py-4 border-b border-[#D9E2F3] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <ShoppingBag className="w-5 h-5 text-[#0B4FD9]" aria-hidden="true" />
             <h2 className="font-display text-lg font-bold text-[#0F1E3D]">
@@ -203,13 +283,13 @@ export function CartDrawer({
             type="button"
             onClick={resetAndClose}
             aria-label="Fechar carrinho"
-            className="p-2 rounded-lg text-[#475569] hover:text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-[#475569] hover:text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
           {step === 'confirmed' && confirmedOrder ? (
             <div className="space-y-6">
               <div className="p-6 rounded-xl bg-[#F5F8FF] border border-[#D9E2F3]">
@@ -243,6 +323,14 @@ export function CartDrawer({
                     {confirmedOrder.paymentReference}
                   </span>
                 </div>
+                {confirmedOrder.couponCode && (
+                  <div className="flex justify-between text-emerald-700">
+                    <span>Cupão ({confirmedOrder.couponCode})</span>
+                    <span className="font-semibold tabular-nums">
+                      -{formatAoa(confirmedOrder.discountAoa || 0)}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between pt-3 border-t border-[#D9E2F3]">
                   <span className="font-semibold text-[#0F1E3D]">Total</span>
                   <span className="font-bold text-lg text-[#0B4FD9] tabular-nums">
@@ -254,7 +342,7 @@ export function CartDrawer({
               <button
                 type="button"
                 onClick={resetAndClose}
-                className="w-full py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
+                className="w-full py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer min-h-[44px]"
               >
                 Continuar a Comprar
               </button>
@@ -266,7 +354,8 @@ export function CartDrawer({
                 O teu carrinho está vazio
               </h3>
               <p className="text-sm text-[#475569] max-w-xs mb-6">
-                Explora eletrónicos, electrodomésticos, moda e cursos digitais da AngolaMarket Academy.
+                Explora eletrónicos, electrodomésticos, moda e cursos digitais da AngolaMarket
+                Academy.
               </p>
               <button
                 type="button"
@@ -344,6 +433,39 @@ export function CartDrawer({
                   </div>
                 </div>
               ))}
+
+              {/* Coupon Input inside Cart */}
+              <div className="p-3.5 rounded-xl border border-[#D9E2F3] bg-[#F5F8FF] space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#0F1E3D]">
+                  <Tag className="w-3.5 h-3.5 text-[#0B4FD9]" />
+                  <span>Cupão de Desconto</span>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={couponInput}
+                    onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                    placeholder="Ex: BEMVINDO10"
+                    className="flex-1 px-3 py-2 rounded-lg border border-[#D9E2F3] bg-white text-xs font-mono uppercase focus:outline-none focus:border-[#0B4FD9]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleApplyCoupon}
+                    className="px-4 py-2 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] cursor-pointer"
+                  >
+                    Aplicar
+                  </button>
+                </div>
+                {couponMsg && (
+                  <div
+                    className={`text-[11px] font-medium ${
+                      discountAoa > 0 ? 'text-emerald-700' : 'text-[#475569]'
+                    }`}
+                  >
+                    {couponMsg}
+                  </div>
+                )}
+              </div>
             </div>
           ) : (
             <form id="checkout-form" onSubmit={handleSubmitOrder} className="space-y-4">
@@ -474,7 +596,7 @@ export function CartDrawer({
         </div>
 
         {items.length > 0 && step !== 'confirmed' && (
-          <div className="p-6 border-t border-[#D9E2F3] bg-[#F5F8FF] space-y-3">
+          <div className="p-4 sm:p-6 border-t border-[#D9E2F3] bg-[#F5F8FF] space-y-3 shrink-0">
             <div className="space-y-1.5 text-sm">
               <div className="flex justify-between text-[#475569]">
                 <span>Subtotal</span>
@@ -486,6 +608,12 @@ export function CartDrawer({
                   {shippingAoa === 0 ? 'Grátis' : formatAoa(shippingAoa)}
                 </span>
               </div>
+              {discountAoa > 0 && appliedCoupon && (
+                <div className="flex justify-between text-emerald-700 font-medium">
+                  <span>Desconto ({appliedCoupon.code})</span>
+                  <span className="tabular-nums">-{formatAoa(discountAoa)}</span>
+                </div>
+              )}
               <div className="flex justify-between text-base font-bold text-[#0F1E3D] pt-2 border-t border-[#D9E2F3]">
                 <span>Total a Pagar</span>
                 <span className="tabular-nums text-[#0B4FD9]">{formatAoa(totalAoa)}</span>
@@ -496,7 +624,7 @@ export function CartDrawer({
               <button
                 type="button"
                 onClick={startCheckout}
-                className="w-full py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
+                className="w-full py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer min-h-[44px]"
               >
                 Avançar para Pagamento
               </button>
@@ -505,7 +633,7 @@ export function CartDrawer({
                 <button
                   type="button"
                   onClick={() => setStep('cart')}
-                  className="px-4 py-3 rounded-lg border border-[#D9E2F3] bg-white text-sm font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
+                  className="px-4 py-3 rounded-lg border border-[#D9E2F3] bg-white text-sm font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer min-h-[44px]"
                 >
                   Voltar
                 </button>
@@ -513,7 +641,7 @@ export function CartDrawer({
                   type="submit"
                   form="checkout-form"
                   disabled={submitting}
-                  className="flex-1 py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] disabled:opacity-50 transition-colors cursor-pointer"
+                  className="flex-1 py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] disabled:opacity-50 transition-colors cursor-pointer min-h-[44px]"
                 >
                   {submitting
                     ? 'A processar pedido...'

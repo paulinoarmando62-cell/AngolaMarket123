@@ -7,9 +7,18 @@
 }
 
 @layer base {
-  html {
+  html,
+  body {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+  }
+
+  #root {
+    min-height: 100dvh;
+    width: 100%;
   }
 
   h1, h2, h3, .font-display {

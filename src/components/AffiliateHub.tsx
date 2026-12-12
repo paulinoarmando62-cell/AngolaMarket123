@@ -1,8 +1,17 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { Check, Copy, ExternalLink, Link2, MousePointerClick, Trash2 } from 'lucide-react';
-import type { AffiliateLinkRecord, Product } from '../types';
-import { formatAoa } from '../utils/format';
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  Link2,
+  MousePointerClick,
+  Search,
+  Trash2,
+} from 'lucide-react';
+import type { AffiliateLinkRecord, Product, ProductCategory } from '../types';
+import { CATEGORY_LABELS, formatAoa } from '../utils/format';
+import { ProductMedia } from './ProductMedia';
 
 interface AffiliateHubProps {
   user: User | null;
@@ -14,6 +23,7 @@ interface AffiliateHubProps {
   onSimulateClick: (link: AffiliateLinkRecord) => Promise<void>;
   onDeleteLink: (linkId: string) => Promise<void>;
   onOpenSeller: () => void;
+  onSelectProduct?: (product: Product) => void;
 }
 
 export function AffiliateHub({
@@ -26,11 +36,14 @@ export function AffiliateHub({
   onSimulateClick,
   onDeleteLink,
   onOpenSeller,
+  onSelectProduct,
 }: AffiliateHubProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [creatingId, setCreatingId] = useState<string | null>(null);
   const [salesSim, setSalesSim] = useState(12);
   const [selectedProdId, setSelectedProdId] = useState(products[0]?.id || '');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<ProductCategory | 'todos'>('todos');
 
   const selectedProd = products.find((p) => p.id === selectedProdId) || products[0] || null;
   const simulatedEarnings = selectedProd
@@ -43,6 +56,18 @@ export function AffiliateHub({
     products.length > 0
       ? Math.round(products.reduce((s, p) => s + p.commissionRate, 0) / products.length)
       : 0;
+
+  const filteredOffers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return products.filter((p) => {
+      if (categoryFilter !== 'todos' && p.category !== categoryFilter) return false;
+      if (q) {
+        const hay = `${p.title} ${p.sellerName} ${p.description}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [products, searchQuery, categoryFilter]);
 
   const handleCopy = async (id: string, text: string) => {
     await navigator.clipboard.writeText(text);
@@ -63,19 +88,19 @@ export function AffiliateHub({
   };
 
   return (
-    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
+    <section className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-10">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         <div className="lg:col-span-7 space-y-4">
           <div className="text-xs font-semibold uppercase tracking-wider text-[#0B4FD9]">
-            Programa AngolaMarket Associados
+            Para Afiliados · Vitrine de Produtos
           </div>
           <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#0F1E3D] tracking-tight">
             Promove produtos em Angola e ganha até 60% por venda.
           </h1>
-          <p className="text-base text-[#475569] leading-relaxed max-w-2xl">
-            Escolhe qualquer produto físico ou curso publicado no catálogo, gera o teu link
-            exclusivo e partilha no WhatsApp, Instagram ou TikTok. Cada compra registada com o teu
-            código fica associada à tua conta.
+          <p className="text-sm sm:text-base text-[#475569] leading-relaxed max-w-2xl">
+            Explora a vitrine abaixo com todos os produtos disponíveis para afiliação, escolhe os
+            que oferecem maior comissão e partilha o teu link exclusivo no WhatsApp, Instagram ou
+            TikTok.
           </p>
 
           <div className="pt-2 flex flex-wrap items-center gap-3">
@@ -123,7 +148,7 @@ export function AffiliateHub({
                 onClick={onOpenSeller}
                 className="px-4 py-2 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
               >
-                Publicar Primeiro Produto
+                Cadastrar Primeiro Produto
               </button>
             </div>
           ) : (
@@ -173,26 +198,26 @@ export function AffiliateHub({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-[#D9E2F3] rounded-xl p-5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+        <div className="bg-white border border-[#D9E2F3] rounded-xl p-4 sm:p-5">
           <div className="text-xs text-[#475569]">Links Gerados</div>
           <div className="font-display text-2xl font-bold text-[#0F1E3D] mt-1 tabular-nums">
             {links.length}
           </div>
         </div>
-        <div className="bg-white border border-[#D9E2F3] rounded-xl p-5">
+        <div className="bg-white border border-[#D9E2F3] rounded-xl p-4 sm:p-5">
           <div className="text-xs text-[#475569]">Cliques Registados</div>
           <div className="font-display text-2xl font-bold text-[#0F1E3D] mt-1 tabular-nums">
             {totalClicks}
           </div>
         </div>
-        <div className="bg-white border border-[#D9E2F3] rounded-xl p-5">
+        <div className="bg-white border border-[#D9E2F3] rounded-xl p-4 sm:p-5">
           <div className="text-xs text-[#475569]">Comissão Média</div>
           <div className="font-display text-2xl font-bold text-[#0F1E3D] mt-1 tabular-nums">
             {avgCommission}%
           </div>
         </div>
-        <div className="bg-[#0B4FD9] text-white rounded-xl p-5 shadow-sm">
+        <div className="bg-[#0B4FD9] text-white rounded-xl p-4 sm:p-5 shadow-sm">
           <div className="text-xs text-white/80">Comissões Acumuladas</div>
           <div className="font-display text-2xl font-bold text-white mt-1 tabular-nums">
             {formatAoa(totalEarnings)}
@@ -200,78 +225,149 @@ export function AffiliateHub({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        <div className="lg:col-span-7 bg-white border border-[#D9E2F3] rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-[#D9E2F3] flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold text-[#0F1E3D]">
-              Catálogo Disponível para Afiliação
-            </h2>
-            <span className="text-xs text-[#475569] tabular-nums">{products.length} ofertas</span>
+      {/* Affiliate Showcase Grid + Tracked Links */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <div className="lg:col-span-8 space-y-5">
+          <div className="bg-white border border-[#D9E2F3] rounded-xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-[#0F1E3D]">
+                  Vitrine de Produtos para Afiliação
+                </h2>
+                <p className="text-xs text-[#475569]">
+                  Todos os produtos ativos disponíveis para promover e lucrar.
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-[#0B4FD9] tabular-nums">
+                {filteredOffers.length} produto(s)
+              </span>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-3">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Procurar produto para afiliar..."
+                  className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#D9E2F3] text-xs focus:outline-none focus:border-[#0B4FD9]"
+                />
+              </div>
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value as ProductCategory | 'todos')}
+                className="px-3 py-2 rounded-lg border border-[#D9E2F3] text-xs font-semibold bg-white focus:outline-none focus:border-[#0B4FD9]"
+              >
+                {(Object.keys(CATEGORY_LABELS) as Array<ProductCategory | 'todos'>).map((cat) => (
+                  <option key={cat} value={cat}>
+                    {CATEGORY_LABELS[cat]}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          {products.length === 0 ? (
-            <div className="p-8 text-center text-sm text-[#475569] space-y-3">
-              <p>Sem produtos publicados no momento. Publica um artigo no painel Vender.</p>
-              <button
-                type="button"
-                onClick={onOpenSeller}
-                className="px-4 py-2 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
-              >
-                Ir para Painel do Vendedor
-              </button>
+          {filteredOffers.length === 0 ? (
+            <div className="bg-white border border-[#D9E2F3] rounded-xl p-8 text-center text-sm text-[#475569] space-y-3">
+              <p>
+                {products.length === 0
+                  ? 'Sem produtos publicados no momento. Cadastra o primeiro artigo para ativar a vitrine de afiliados.'
+                  : 'Nenhum produto encontrado com esses filtros.'}
+              </p>
+              {products.length === 0 && (
+                <button
+                  type="button"
+                  onClick={onOpenSeller}
+                  className="px-4 py-2 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] cursor-pointer"
+                >
+                  Cadastrar Produto
+                </button>
+              )}
             </div>
           ) : (
-            <div className="divide-y divide-[#D9E2F3]">
-              {products.map((product) => {
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {filteredOffers.map((product) => {
                 const commissionAoa = Math.round((product.priceAoa * product.commissionRate) / 100);
                 return (
-                  <div
+                  <article
                     key={product.id}
-                    className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    className="bg-white border border-[#D9E2F3] rounded-xl overflow-hidden flex flex-col justify-between"
                   >
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-[#0F1E3D] truncate">
-                        {product.title}
-                      </div>
-                      <div className="text-xs text-[#475569] mt-0.5 tabular-nums">
-                        Preço: {formatAoa(product.priceAoa)} · Comissão: {product.commissionRate}% (
-                        <strong className="text-[#0B4FD9]">{formatAoa(commissionAoa)}</strong>)
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => onSelectProduct?.(product)}
+                        className="w-full text-left cursor-pointer"
+                      >
+                        <ProductMedia product={product} className="aspect-[16/10] w-full" />
+                      </button>
+                      <div className="p-4 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-[#475569]">
+                          <span className="font-semibold text-[#0B4FD9]">
+                            {CATEGORY_LABELS[product.category]}
+                          </span>
+                          <span>{product.sellerName}</span>
+                        </div>
+                        <h3 className="font-display text-sm font-bold text-[#0F1E3D] line-clamp-2">
+                          {product.title}
+                        </h3>
+                        <div className="flex items-baseline justify-between pt-1 text-xs tabular-nums">
+                          <span className="text-[#475569]">
+                            Preço: <strong className="text-[#0F1E3D]">{formatAoa(product.priceAoa)}</strong>
+                          </span>
+                          <span className="font-bold text-[#0B4FD9]">
+                            Comissão: {product.commissionRate}% ({formatAoa(commissionAoa)})
+                          </span>
+                        </div>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      disabled={creatingId === product.id}
-                      onClick={() => handleGenerate(product)}
-                      className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] transition-colors whitespace-nowrap cursor-pointer min-h-[38px]"
-                    >
-                      {copiedId === product.id ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Copiado</span>
-                        </>
-                      ) : (
-                        <>
-                          <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Gerar & Guardar Link</span>
-                        </>
+
+                    <div className="px-4 pb-4 pt-2 border-t border-[#EFF4FF] flex items-center gap-2">
+                      {onSelectProduct && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectProduct(product)}
+                          className="px-3 py-2 rounded-lg border border-[#D9E2F3] text-xs font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer min-h-[38px]"
+                        >
+                          Ver
+                        </button>
                       )}
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        disabled={creatingId === product.id}
+                        onClick={() => handleGenerate(product)}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] transition-colors whitespace-nowrap cursor-pointer min-h-[38px]"
+                      >
+                        {copiedId === product.id ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Link Copiado</span>
+                          </>
+                        ) : (
+                          <>
+                            <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Afiliar-se & Copiar Link</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </article>
                 );
               })}
             </div>
           )}
         </div>
 
-        <div className="lg:col-span-5 bg-white border border-[#D9E2F3] rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-[#D9E2F3]">
+        <div className="lg:col-span-4 bg-white border border-[#D9E2F3] rounded-xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#D9E2F3]">
             <h2 className="font-display text-lg font-bold text-[#0F1E3D]">
               Os Meus Links Rastreados
             </h2>
           </div>
 
           {!user ? (
-            <div className="p-8 text-center space-y-3">
+            <div className="p-6 text-center space-y-3">
               <p className="text-sm text-[#475569]">
                 Inicia sessão para guardar e acompanhar cliques dos teus links de afiliado.
               </p>
@@ -284,16 +380,16 @@ export function AffiliateHub({
               </button>
             </div>
           ) : links.length === 0 ? (
-            <div className="p-8 text-center text-sm text-[#475569]">
-              Ainda não guardaste links rastreados. Seleciona um produto ao lado para gerar o teu
-              link.
+            <div className="p-6 text-center text-sm text-[#475569]">
+              Ainda não guardaste links rastreados. Seleciona um produto na vitrine para gerar o
+              teu link.
             </div>
           ) : (
             <div className="divide-y divide-[#D9E2F3]">
               {links.map((link) => {
                 const shareUrl = `${window.location.origin}/?ref=${link.affiliateCode}&prod=${link.productId}`;
                 return (
-                  <div key={link.id} className="p-5 space-y-3">
+                  <div key={link.id} className="p-4 space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="text-sm font-semibold text-[#0F1E3D]">
@@ -329,11 +425,11 @@ export function AffiliateHub({
                       <button
                         type="button"
                         onClick={() => onSimulateClick(link)}
-                        className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-[#D9E2F3] text-xs font-semibold text-[#475569] hover:text-[#0B4FD9] cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-[#D9E2F3] text-xs font-semibold text-[#475569] hover:text-[#0B4FD9] cursor-pointer"
                         title="Registar clique de teste"
                       >
                         <MousePointerClick className="w-3.5 h-3.5" />
-                        <span>+1 Clique</span>
+                        <span>+1</span>
                       </button>
                       <a
                         href={shareUrl}

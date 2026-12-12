@@ -75,12 +75,12 @@ export function ProductDetailModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#0B2252]/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#0B2252]/60 backdrop-blur-[2px] flex items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pdp-title"
     >
-      <div className="bg-white border border-[#D9E2F3] rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+      <div className="bg-white border-0 sm:border border-[#D9E2F3] rounded-none sm:rounded-2xl max-w-4xl w-full h-[100dvh] sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#D9E2F3] shrink-0 bg-white">
           <div className="flex items-center gap-2 text-xs font-medium text-[#475569]">
             <span>{CATEGORY_LABELS[product.category]}</span>

@@ -13,25 +13,31 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { ArrowRight, Menu, PackagePlus, Search, ShoppingBag, X } from 'lucide-react';
+import { ArrowRight, Menu, PackagePlus, Search, ShoppingBag } from 'lucide-react';
+import { AccountSettingsView } from './components/AccountSettingsView';
 import { AdminPanel } from './components/AdminPanel';
 import { AffiliateHub } from './components/AffiliateHub';
 import { CartDrawer } from './components/CartDrawer';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { OrdersAndAccountView } from './components/OrdersAndAccountView';
+import { NavigationDrawer, type AppRoute } from './components/NavigationDrawer';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
+import { PurchasesAndCouponsView } from './components/PurchasesAndCouponsView';
+import { SalesWorkspace } from './components/SalesWorkspace';
 import { SellerStudio } from './components/SellerStudio';
 import { WalletView } from './components/WalletView';
 import { HERO_IMAGE_URL } from './data/catalog';
 import { auth, db, googleProvider, handleFirestoreError, isAdminUser, OperationType } from './firebase';
 import type {
+  AccountVerificationRecord,
   AffiliateLinkRecord,
   CartItem,
+  CouponRecord,
   OrderRecord,
   Product,
   ProductCategory,
   ProductType,
+  UserAddress,
   UserPrivateInfo,
   UserProfile,
   WalletRecord,
@@ -39,14 +45,14 @@ import type {
 } from './types';
 import { CATEGORY_LABELS, generateAffiliateCode, sanitizeId } from './utils/format';
 
-type ActiveTab = 'catalog' | 'academy' | 'affiliates' | 'seller' | 'wallet' | 'account' | 'admin';
 type SortMode = 'featured' | 'price_asc' | 'commission_desc';
 
 const CART_STORAGE_KEY = 'angolamarket_cart_v1';
+const BRAND_LOGO_URL = '/assets/aistudio/Gemini_Generated_Image_ej3ukjej3ukjej3u_b218171c.jpeg';
 
 function AngolaMarketPlatform() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('catalog');
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [activeRoute, setActiveRoute] = useState<AppRoute>('catalog');
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   // Auth & User State
   const [authReady, setAuthReady] = useState(false);
@@ -58,6 +64,7 @@ function AngolaMarketPlatform() {
   const [firestoreProducts, setFirestoreProducts] = useState<Product[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [sellerProducts, setSellerProducts] = useState<Product[]>([]);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<ProductCategory | 'todos'>('todos');
   const [typeFilter, setTypeFilter] = useState<ProductType | 'todos'>('todos');
@@ -66,6 +73,7 @@ function AngolaMarketPlatform() {
   // Interactive Views
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
+  const [pendingCouponCode, setPendingCouponCode] = useState('');
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
       const saved = localStorage.getItem(CART_STORAGE_KEY);
@@ -75,8 +83,12 @@ function AngolaMarketPlatform() {
     }
   });
 
-  // Orders, Affiliates & Wallet
+  // Orders, Sales, Addresses, Verification, Coupons, Affiliates & Wallet
   const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [sellerOrders, setSellerOrders] = useState<OrderRecord[]>([]);
+  const [addresses, setAddresses] = useState<UserAddress[]>([]);
+  const [verification, setVerification] = useState<AccountVerificationRecord | null>(null);
+  const [coupons, setCoupons] = useState<CouponRecord[]>([]);
   const [affiliateLinks, setAffiliateLinks] = useState<AffiliateLinkRecord[]>([]);
   const [wallet, setWallet] = useState<WalletRecord | null>(null);
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>([]);
@@ -133,7 +145,7 @@ function AngolaMarketPlatform() {
     }
   }, []);
 
-  // Fetch signed-in user's profile, private PII, seller products, orders, and affiliate links
+  // Fetch signed-in user's complete workspace from Firestore
   const loadUserWorkspace = useCallback(async (currentUser: User) => {
     const uid = currentUser.uid;
     try {
@@ -171,8 +183,30 @@ function AngolaMarketPlatform() {
         setPrivateInfo({ uid, email: currentUser.email });
       }
 
-      const sellerQ = query(collection(db, 'products'), where('sellerId', '==', uid), limit(50));
-      const sellerSnap = await getDocs(sellerQ);
+      const [
+        sellerSnap,
+        ordersSnap,
+        sellerOrdersSnap,
+        addressesSnap,
+        verificationSnap,
+        couponsSnap,
+        linksSnap,
+        walletSnap,
+        withdrawalsSnap,
+      ] = await Promise.all([
+        getDocs(query(collection(db, 'products'), where('sellerId', '==', uid), limit(50))),
+        getDocs(query(collection(db, 'orders'), where('buyerId', '==', uid), limit(50))),
+        getDocs(
+          query(collection(db, 'orders'), where('sellerIds', 'array-contains', uid), limit(50))
+        ),
+        getDocs(query(collection(db, 'users', uid, 'addresses'), limit(30))),
+        getDoc(doc(db, 'verifications', uid)),
+        getDocs(query(collection(db, 'coupons'), where('active', '==', true), limit(30))),
+        getDocs(query(collection(db, 'affiliateLinks'), where('affiliateUid', '==', uid), limit(50))),
+        getDoc(doc(db, 'wallets', uid)),
+        getDocs(query(collection(db, 'withdrawals'), where('uid', '==', uid), limit(50))),
+      ]);
+
       setSellerProducts(
         sellerSnap.docs.map((d) => ({
           id: d.id,
@@ -180,8 +214,6 @@ function AngolaMarketPlatform() {
         }))
       );
 
-      const ordersQ = query(collection(db, 'orders'), where('buyerId', '==', uid), limit(50));
-      const ordersSnap = await getDocs(ordersQ);
       setOrders(
         ordersSnap.docs.map((d) => ({
           id: d.id,
@@ -189,12 +221,33 @@ function AngolaMarketPlatform() {
         }))
       );
 
-      const linksQ = query(
-        collection(db, 'affiliateLinks'),
-        where('affiliateUid', '==', uid),
-        limit(50)
+      setSellerOrders(
+        sellerOrdersSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<OrderRecord, 'id'>),
+        }))
       );
-      const linksSnap = await getDocs(linksQ);
+
+      setAddresses(
+        addressesSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<UserAddress, 'id'>),
+        }))
+      );
+
+      setVerification(
+        verificationSnap.exists()
+          ? (verificationSnap.data() as AccountVerificationRecord)
+          : null
+      );
+
+      setCoupons(
+        couponsSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<CouponRecord, 'id'>),
+        }))
+      );
+
       setAffiliateLinks(
         linksSnap.docs.map((d) => ({
           id: d.id,
@@ -202,8 +255,6 @@ function AngolaMarketPlatform() {
         }))
       );
 
-      const walletRef = doc(db, 'wallets', uid);
-      const walletSnap = await getDoc(walletRef);
       if (walletSnap.exists()) {
         setWallet(walletSnap.data() as WalletRecord);
       } else {
@@ -215,12 +266,6 @@ function AngolaMarketPlatform() {
         });
       }
 
-      const withdrawalsQ = query(
-        collection(db, 'withdrawals'),
-        where('uid', '==', uid),
-        limit(50)
-      );
-      const withdrawalsSnap = await getDocs(withdrawalsQ);
       setWithdrawals(
         withdrawalsSnap.docs.map((d) => ({
           id: d.id,
@@ -246,7 +291,12 @@ function AngolaMarketPlatform() {
         setProfile(null);
         setPrivateInfo(null);
         setSellerProducts([]);
+        setEditingProduct(null);
         setOrders([]);
+        setSellerOrders([]);
+        setAddresses([]);
+        setVerification(null);
+        setCoupons([]);
         setAffiliateLinks([]);
         setWallet(null);
         setWithdrawals([]);
@@ -266,6 +316,7 @@ function AngolaMarketPlatform() {
 
   const handleSignOut = async () => {
     await signOut(auth);
+    setActiveRoute('catalog');
     showToast('Sessão terminada.');
   };
 
@@ -364,11 +415,11 @@ function AngolaMarketPlatform() {
   const filteredProducts = useMemo(() => {
     const queryLower = searchQuery.trim().toLowerCase();
     const list = firestoreProducts.filter((item) => {
-      if (activeTab === 'academy' && item.productType !== 'digital') return false;
-      if (activeTab === 'catalog' && selectedCategory !== 'todos' && item.category !== selectedCategory) {
+      if (activeRoute === 'academy' && item.productType !== 'digital') return false;
+      if (activeRoute === 'catalog' && selectedCategory !== 'todos' && item.category !== selectedCategory) {
         return false;
       }
-      if (activeTab === 'catalog' && typeFilter !== 'todos' && item.productType !== typeFilter) {
+      if (activeRoute === 'catalog' && typeFilter !== 'todos' && item.productType !== typeFilter) {
         return false;
       }
       if (queryLower) {
@@ -385,46 +436,70 @@ function AngolaMarketPlatform() {
       return [...list].sort((a, b) => b.commissionRate - a.commissionRate);
     }
     return [...list].sort((a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)));
-  }, [firestoreProducts, activeTab, selectedCategory, typeFilter, searchQuery, sortMode]);
+  }, [firestoreProducts, activeRoute, selectedCategory, typeFilter, searchQuery, sortMode]);
 
   const cartCount = cart.reduce((sum, i) => sum + i.quantity, 0);
   const adminAuthorized = isAdminUser(user);
 
-  const navigateTo = (tab: ActiveTab) => {
-    setActiveTab(tab);
-    setMobileMenuOpen(false);
+  const navigateTo = (route: AppRoute) => {
+    if (route !== 'add-product') {
+      setEditingProduct(null);
+    }
+    setActiveRoute(route);
+    setDrawerOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const hasFiltersActive =
     searchQuery.trim().length > 0 || selectedCategory !== 'todos' || typeFilter !== 'todos';
 
-  const BRAND_LOGO_URL = '/assets/aistudio/Gemini_Generated_Image_ej3ukjej3ukjej3u_b218171c.jpeg';
+  const isSalesActive =
+    activeRoute === 'seller-dashboard' ||
+    activeRoute === 'seller-sales' ||
+    activeRoute === 'addresses' ||
+    activeRoute === 'wallet';
+  const isProductsActive = activeRoute === 'my-products' || activeRoute === 'add-product';
+  const isPurchasesActive = activeRoute === 'my-purchases' || activeRoute === 'coupons';
+  const isAccountActive =
+    activeRoute === 'profile' ||
+    activeRoute === 'verify-account' ||
+    activeRoute === 'promotions';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F5F8FF] text-[#0F1E3D]">
-      {/* Top Bar: Royal Blue & Crisp White */}
-      <header className="sticky top-0 z-40 bg-[#0B4FD9] text-white border-b border-[#083BA8] shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
-          <button
-            type="button"
-            onClick={() => navigateTo('catalog')}
-            className="inline-flex items-center gap-2.5 font-display text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-lg"
-          >
-            <img
-              src={BRAND_LOGO_URL}
-              alt="Logótipo AngolaMarket"
-              className="w-9 h-9 rounded-lg object-cover border border-white/25 shadow-xs"
-            />
-            <span>AngolaMarket</span>
-          </button>
+    <div className="min-h-[100dvh] w-full flex flex-col bg-[#F5F8FF] text-[#0F1E3D] overflow-x-hidden">
+      {/* Top Bar: Royal Blue & Crisp White — Full-width responsive header */}
+      <header className="sticky top-0 z-40 bg-[#0B4FD9] text-white border-b border-[#083BA8] shadow-sm w-full">
+        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-6">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Abrir menu principal"
+              className="min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-lg border border-white/25 text-white hover:bg-white/15 transition-colors cursor-pointer shrink-0"
+            >
+              <Menu className="w-5 h-5" aria-hidden="true" />
+            </button>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-white/85">
+            <button
+              type="button"
+              onClick={() => navigateTo('catalog')}
+              className="inline-flex items-center gap-2 font-display text-base sm:text-xl font-bold tracking-tight text-white whitespace-nowrap min-w-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-lg"
+            >
+              <img
+                src={BRAND_LOGO_URL}
+                alt="Logótipo AngolaMarket"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover border border-white/25 shadow-xs shrink-0"
+              />
+              <span className="truncate">AngolaMarket</span>
+            </button>
+          </div>
+
+          <nav className="hidden lg:flex items-center gap-5 text-sm font-medium text-white/85">
             <button
               type="button"
               onClick={() => navigateTo('catalog')}
               className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                activeTab === 'catalog'
+                activeRoute === 'catalog' || activeRoute === 'academy'
                   ? 'border-white text-white font-semibold'
                   : 'border-transparent hover:text-white'
               }`}
@@ -433,43 +508,67 @@ function AngolaMarketPlatform() {
             </button>
             <button
               type="button"
+              onClick={() => navigateTo('seller-dashboard')}
+              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                isSalesActive
+                  ? 'border-white text-white font-semibold'
+                  : 'border-transparent hover:text-white'
+              }`}
+            >
+              Vendas
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('my-products')}
+              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                isProductsActive
+                  ? 'border-white text-white font-semibold'
+                  : 'border-transparent hover:text-white'
+              }`}
+            >
+              Produtos
+            </button>
+            <button
+              type="button"
               onClick={() => navigateTo('affiliates')}
               className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                activeTab === 'affiliates'
+                activeRoute === 'affiliates'
                   ? 'border-white text-white font-semibold'
                   : 'border-transparent hover:text-white'
               }`}
             >
-              Afiliados
+              Para afiliados
             </button>
             <button
               type="button"
-              onClick={() => navigateTo('seller')}
+              onClick={() => navigateTo('my-purchases')}
               className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                activeTab === 'seller'
+                isPurchasesActive
                   ? 'border-white text-white font-semibold'
                   : 'border-transparent hover:text-white'
               }`}
             >
-              Vender
+              Compras
             </button>
             <button
               type="button"
-              onClick={() => navigateTo('wallet')}
+              onClick={() => navigateTo('profile')}
               className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                activeTab === 'wallet'
+                isAccountActive
                   ? 'border-white text-white font-semibold'
                   : 'border-transparent hover:text-white'
               }`}
             >
-              Carteira
+              {authReady && user
+                ? (profile?.displayName || user.displayName || 'Perfil').split(' ')[0]
+                : 'Perfil'}
             </button>
             {adminAuthorized && (
               <button
                 type="button"
                 onClick={() => navigateTo('admin')}
                 className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                  activeTab === 'admin'
+                  activeRoute === 'admin'
                     ? 'border-white text-white font-semibold'
                     : 'border-transparent hover:text-white'
                 }`}
@@ -477,111 +576,63 @@ function AngolaMarketPlatform() {
                 Admin
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => navigateTo('account')}
-              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                activeTab === 'account'
-                  ? 'border-white text-white font-semibold'
-                    : 'border-transparent hover:text-white'
-              }`}
-            >
-              {authReady && user
-                ? (profile?.displayName || user.displayName || 'Conta').split(' ')[0]
-                : 'Entrar'}
-            </button>
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setCartOpen(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white text-[#0B4FD9] text-xs font-semibold hover:bg-[#EFF4FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px] shadow-xs"
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 rounded-lg bg-white text-[#0B4FD9] text-xs font-semibold hover:bg-[#EFF4FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px] shadow-xs"
             >
-              <ShoppingBag className="w-4 h-4" aria-hidden="true" />
+              <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span className="tabular-nums">Carrinho ({cartCount})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label="Abrir menu"
-              className="md:hidden p-2 rounded-lg border border-white/25 text-white hover:bg-white/10 cursor-pointer"
-            >
-              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
         </div>
-
-        {mobileMenuOpen && (
-          <div className="md:hidden border-t border-[#D9E2F3] bg-white px-4 py-3 space-y-1 text-[#0F1E3D]">
-            {(
-              [
-                ['catalog', 'Catálogo'],
-                ['academy', 'AngolaMarket Academy'],
-                ['affiliates', 'Afiliados'],
-                ['seller', 'Vender'],
-                ['wallet', 'Carteira'],
-                ...(adminAuthorized ? ([['admin', 'Painel Admin']] as Array<[ActiveTab, string]>) : []),
-                ['account', user ? 'Meus Pedidos & Conta' : 'Entrar'],
-              ] as Array<[ActiveTab, string]>
-            ).map(([tab, label]) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => navigateTo(tab)}
-                className={`block w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium ${
-                  activeTab === tab
-                    ? 'bg-[#EFF4FF] text-[#0B4FD9] font-semibold'
-                    : 'text-[#0F1E3D]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
       </header>
 
-      <main className="flex-1">
-        {(activeTab === 'catalog' || activeTab === 'academy') && (
+      <main className="flex-1 w-full">
+        {(activeRoute === 'catalog' || activeRoute === 'academy') && (
           <>
-            {activeTab === 'catalog' ? (
+            {activeRoute === 'catalog' ? (
               <section className="bg-white border-b border-[#D9E2F3]">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-14">
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
-                    <div className="lg:col-span-6 flex flex-col justify-center space-y-5">
+                <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-8 sm:py-10 lg:py-14">
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 lg:gap-12 items-stretch">
+                    <div className="lg:col-span-6 flex flex-col justify-center space-y-4 sm:space-y-5">
                       <div className="text-xs font-semibold uppercase tracking-wider text-[#0B4FD9]">
                         Marketplace de Angola · Produtos Físicos e Digitais
                       </div>
-                      <h1 className="font-display text-3xl sm:text-5xl font-bold text-[#0F1E3D] leading-[1.08] tracking-tight [text-wrap:balance]">
+                      <h1 className="font-display text-2xl sm:text-5xl font-bold text-[#0F1E3D] leading-[1.1] tracking-tight [text-wrap:balance]">
                         Compra, vende e lucra com comissões em Kwanzas.
                       </h1>
-                      <p className="text-base text-[#475569] leading-relaxed max-w-xl">
+                      <p className="text-sm sm:text-base text-[#475569] leading-relaxed max-w-xl">
                         Encontra eletrónicos, electrodomésticos, moda e cursos digitais da
                         AngolaMarket Academy com pagamento seguro por Multicaixa Express, PayPay e
                         Referência Bancária.
                       </p>
-                      <div className="pt-2 flex flex-wrap items-center gap-4">
+                      <div className="pt-1 flex flex-wrap items-center gap-3 sm:gap-4">
                         <a
                           href="#catalogo-grid"
-                          className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] transition-colors whitespace-nowrap min-h-[44px]"
+                          className="inline-flex items-center gap-2 px-5 sm:px-6 py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] transition-colors whitespace-nowrap min-h-[44px]"
                         >
                           <span>Explorar Produtos</span>
                           <ArrowRight className="w-4 h-4" aria-hidden="true" />
                         </a>
                         <button
                           type="button"
-                          onClick={() => navigateTo('seller')}
+                          onClick={() => {
+                            setEditingProduct(null);
+                            navigateTo('add-product');
+                          }}
                           className="text-sm font-semibold text-[#0F1E3D] hover:text-[#0B4FD9] transition-colors whitespace-nowrap cursor-pointer py-2"
                         >
-                          Publicar Produto →
+                          Cadastrar Produto →
                         </button>
                       </div>
                     </div>
 
                     <div className="lg:col-span-6">
-                      <div className="w-full h-full min-h-[260px] lg:min-h-[380px] rounded-2xl overflow-hidden border border-[#D9E2F3] bg-[#EFF4FF]">
+                      <div className="w-full h-full min-h-[220px] sm:min-h-[260px] lg:min-h-[380px] rounded-2xl overflow-hidden border border-[#D9E2F3] bg-[#EFF4FF]">
                         {!heroImgFailed ? (
                           <img
                             src={HERO_IMAGE_URL}
@@ -604,36 +655,36 @@ function AngolaMarketPlatform() {
                     </div>
                   </div>
 
-                  <div className="mt-10 pt-8 border-t border-[#D9E2F3] grid grid-cols-2 lg:grid-cols-4 gap-6">
+                  <div className="mt-8 sm:mt-10 pt-6 sm:pt-8 border-t border-[#D9E2F3] grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
                     <div>
-                      <div className="text-sm font-semibold text-[#0F1E3D]">
+                      <div className="text-xs sm:text-sm font-semibold text-[#0F1E3D]">
                         Multicaixa Express & PayPay
                       </div>
-                      <div className="text-xs text-[#475569] mt-1">
+                      <div className="text-[11px] sm:text-xs text-[#475569] mt-1">
                         Pagamentos locais instantâneos e referência EMIS
                       </div>
                     </div>
                     <div>
-                      <div className="text-sm font-semibold text-[#0F1E3D]">
+                      <div className="text-xs sm:text-sm font-semibold text-[#0F1E3D]">
                         Entrega em 18 Províncias
                       </div>
-                      <div className="text-xs text-[#475569] mt-1">
+                      <div className="text-[11px] sm:text-xs text-[#475569] mt-1">
                         Envios em 24–48h em Luanda e rede nacional
                       </div>
                     </div>
                     <div>
-                      <div className="text-sm font-semibold text-[#0F1E3D]">
-                        AngolaMarket Associados
+                      <div className="text-xs sm:text-sm font-semibold text-[#0F1E3D]">
+                        Para Afiliados
                       </div>
-                      <div className="text-xs text-[#475569] mt-1">
+                      <div className="text-[11px] sm:text-xs text-[#475569] mt-1">
                         Comissões definidas por cada vendedor por venda
                       </div>
                     </div>
                     <div>
-                      <div className="text-sm font-semibold text-[#0F1E3D]">
+                      <div className="text-xs sm:text-sm font-semibold text-[#0F1E3D]">
                         Dropshipping & Vendedores
                       </div>
-                      <div className="text-xs text-[#475569] mt-1">
+                      <div className="text-[11px] sm:text-xs text-[#475569] mt-1">
                         Publica produtos físicos ou cursos digitais em minutos
                       </div>
                     </div>
@@ -642,12 +693,12 @@ function AngolaMarketPlatform() {
               </section>
             ) : (
               <section className="bg-[#0B2252] text-white border-b border-[#163470]">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 flex flex-col md:flex-row md:items-end justify-between gap-6">
+                <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-10 sm:py-12 flex flex-col md:flex-row md:items-end justify-between gap-6">
                   <div className="space-y-3 max-w-2xl">
                     <div className="text-xs font-semibold uppercase tracking-wider text-[#60A5FA]">
                       AngolaMarket Academy · Produtos Digitais
                     </div>
-                    <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight [text-wrap:balance]">
+                    <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight [text-wrap:balance]">
                       Formações e playbooks práticos de comércio digital em Angola.
                     </h1>
                     <p className="text-sm text-white/80 leading-relaxed">
@@ -659,9 +710,9 @@ function AngolaMarketPlatform() {
               </section>
             )}
 
-            <section id="catalogo-grid" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="relative flex-1 max-w-md">
+            <section id="catalogo-grid" className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-5 sm:space-y-6">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
+                <div className="relative flex-1 lg:max-w-md">
                   <Search
                     className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2"
                     aria-hidden="true"
@@ -675,8 +726,8 @@ function AngolaMarketPlatform() {
                   />
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3">
-                  {activeTab === 'catalog' && (
+                <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+                  {activeRoute === 'catalog' && (
                     <div className="inline-flex items-center p-1 rounded-lg bg-[#EBF1FC] border border-[#D9E2F3]">
                       {(
                         [
@@ -714,7 +765,7 @@ function AngolaMarketPlatform() {
                 </div>
               </div>
 
-              {activeTab === 'catalog' && (
+              {activeRoute === 'catalog' && (
                 <div className="flex items-center gap-2 overflow-x-auto pb-1">
                   {(Object.keys(CATEGORY_LABELS) as Array<ProductCategory | 'todos'>).map((cat) => (
                     <button
@@ -734,7 +785,7 @@ function AngolaMarketPlatform() {
               )}
 
               {loadingProducts ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
                   {[1, 2, 3].map((slot) => (
                     <div
                       key={slot}
@@ -750,7 +801,7 @@ function AngolaMarketPlatform() {
                   ))}
                 </div>
               ) : filteredProducts.length === 0 ? (
-                <div className="bg-white border border-[#D9E2F3] rounded-xl p-12 text-center space-y-4">
+                <div className="bg-white border border-[#D9E2F3] rounded-xl p-8 sm:p-12 text-center space-y-4">
                   <PackagePlus className="w-10 h-10 text-[#0B4FD9] mx-auto" strokeWidth={1.5} />
                   <h2 className="font-display text-xl font-bold text-[#0F1E3D]">
                     {hasFiltersActive
@@ -760,7 +811,7 @@ function AngolaMarketPlatform() {
                   <p className="text-sm text-[#475569] max-w-md mx-auto">
                     {hasFiltersActive
                       ? 'Limpa os filtros para visualizar todos os artigos disponíveis no AngolaMarket.'
-                      : 'Ainda não existem produtos publicados. Abre o painel de vendedor para publicar o primeiro artigo físico ou digital.'}
+                      : 'Ainda não existem produtos publicados. Abre o menu em Produtos → Cadastrar produtos para publicar o primeiro artigo.'}
                   </p>
                   {hasFiltersActive ? (
                     <button
@@ -777,15 +828,18 @@ function AngolaMarketPlatform() {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => navigateTo('seller')}
+                      onClick={() => {
+                        setEditingProduct(null);
+                        navigateTo('add-product');
+                      }}
                       className="px-5 py-2.5 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
                     >
-                      Publicar Primeiro Produto
+                      Cadastrar Primeiro Produto
                     </button>
                   )}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
                   {filteredProducts.map((product) => (
                     <ProductCard
                       key={product.id}
@@ -798,41 +852,41 @@ function AngolaMarketPlatform() {
               )}
             </section>
 
-            <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="bg-white border border-[#D9E2F3] rounded-2xl p-8 flex flex-col justify-between gap-6">
+            <section className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-8 sm:py-10">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
+                <div className="bg-white border border-[#D9E2F3] rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6">
                   <div>
                     <div className="text-xs font-semibold uppercase tracking-wider text-[#0B4FD9]">
                       Para Empreendedores e Lojas
                     </div>
-                    <h2 className="font-display text-2xl font-bold text-[#0F1E3D] mt-2">
+                    <h2 className="font-display text-xl sm:text-2xl font-bold text-[#0F1E3D] mt-2">
                       Vende os teus produtos sem criar loja do zero
                     </h2>
                     <p className="text-sm text-[#475569] mt-2 leading-relaxed">
-                      Publica artigos físicos ou digitais, aceita Multicaixa Express e conta com
-                      afiliados prontos a divulgar o teu stock.
+                      Publica artigos físicos ou digitais, aceita Multicaixa Express e acompanha as
+                      tuas vendas, endereços e saques no painel do vendedor.
                     </p>
                   </div>
                   <button
                     type="button"
-                    onClick={() => navigateTo('seller')}
+                    onClick={() => navigateTo('seller-dashboard')}
                     className="self-start px-5 py-2.5 rounded-lg bg-[#0B2252] text-white text-xs font-semibold hover:bg-[#0B4FD9] transition-colors cursor-pointer"
                   >
                     Abrir Painel do Vendedor
                   </button>
                 </div>
 
-                <div className="bg-[#0B4FD9] text-white rounded-2xl p-8 flex flex-col justify-between gap-6 shadow-sm">
+                <div className="bg-[#0B4FD9] text-white rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6 shadow-sm">
                   <div>
                     <div className="text-xs font-semibold uppercase tracking-wider text-[#BFDBFE]">
-                      AngolaMarket Associados
+                      Para Afiliados AngolaMarket
                     </div>
-                    <h2 className="font-display text-2xl font-bold mt-2">
+                    <h2 className="font-display text-xl sm:text-2xl font-bold mt-2">
                       Ganha comissões a recomendar produtos
                     </h2>
                     <p className="text-sm text-white/85 mt-2 leading-relaxed">
-                      Gera o teu link exclusivo para qualquer artigo do catálogo, acompanha os
-                      cliques e recebe comissões diretamente no teu IBAN angolano.
+                      Explora a vitrine exclusiva para afiliados, escolhe produtos com comissões até
+                      60% e recebe diretamente no teu IBAN angolano.
                     </p>
                   </div>
                   <button
@@ -840,7 +894,7 @@ function AngolaMarketPlatform() {
                     onClick={() => navigateTo('affiliates')}
                     className="self-start px-5 py-2.5 rounded-lg bg-white text-[#0B4FD9] text-xs font-semibold hover:bg-[#EFF4FF] transition-colors cursor-pointer"
                   >
-                    Aceder ao Portal de Afiliados
+                    Abrir Vitrine de Afiliados
                   </button>
                 </div>
               </div>
@@ -848,33 +902,67 @@ function AngolaMarketPlatform() {
           </>
         )}
 
-        {activeTab === 'affiliates' && (
-          <AffiliateHub
-            user={user}
-            affiliateCode={activeAffiliateCode}
-            products={firestoreProducts}
-            links={affiliateLinks}
-            onRequireAuth={handleSignIn}
-            onCreateLink={handleCreateAffiliateLink}
-            onSimulateClick={handleSimulateClick}
-            onDeleteLink={handleDeleteAffiliateLink}
-            onOpenSeller={() => navigateTo('seller')}
-          />
-        )}
-
-        {activeTab === 'seller' && (
-          <SellerStudio
+        {activeRoute === 'seller-dashboard' && (
+          <SalesWorkspace
+            mode="dashboard"
             user={user}
             sellerProducts={sellerProducts}
+            sellerOrders={sellerOrders}
+            wallet={wallet}
+            withdrawals={withdrawals}
+            addresses={addresses}
             onRequireAuth={handleSignIn}
-            onRefreshProducts={async () => {
-              await loadPublicProducts();
+            onNavigate={navigateTo}
+            onRefreshSales={async () => {
+              if (user) await loadUserWorkspace(user);
+            }}
+            onRefreshAddresses={async () => {
               if (user) await loadUserWorkspace(user);
             }}
           />
         )}
 
-        {activeTab === 'wallet' && (
+        {activeRoute === 'seller-sales' && (
+          <SalesWorkspace
+            mode="sales"
+            user={user}
+            sellerProducts={sellerProducts}
+            sellerOrders={sellerOrders}
+            wallet={wallet}
+            withdrawals={withdrawals}
+            addresses={addresses}
+            onRequireAuth={handleSignIn}
+            onNavigate={navigateTo}
+            onRefreshSales={async () => {
+              if (user) await loadUserWorkspace(user);
+            }}
+            onRefreshAddresses={async () => {
+              if (user) await loadUserWorkspace(user);
+            }}
+          />
+        )}
+
+        {activeRoute === 'addresses' && (
+          <SalesWorkspace
+            mode="addresses"
+            user={user}
+            sellerProducts={sellerProducts}
+            sellerOrders={sellerOrders}
+            wallet={wallet}
+            withdrawals={withdrawals}
+            addresses={addresses}
+            onRequireAuth={handleSignIn}
+            onNavigate={navigateTo}
+            onRefreshSales={async () => {
+              if (user) await loadUserWorkspace(user);
+            }}
+            onRefreshAddresses={async () => {
+              if (user) await loadUserWorkspace(user);
+            }}
+          />
+        )}
+
+        {activeRoute === 'wallet' && (
           <WalletView
             user={user}
             privateInfo={privateInfo}
@@ -888,25 +976,156 @@ function AngolaMarketPlatform() {
           />
         )}
 
-        {activeTab === 'account' && (
-          <OrdersAndAccountView
+        {activeRoute === 'my-products' && (
+          <SellerStudio
+            mode="list"
             user={user}
-            profile={profile}
-            privateInfo={privateInfo}
-            orders={orders}
-            onSignIn={handleSignIn}
-            onSignOut={handleSignOut}
-            onProfileSaved={async () => {
+            sellerProducts={sellerProducts}
+            onEditProduct={(product) => {
+              setEditingProduct(product);
+              setActiveRoute('add-product');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onGoToForm={() => {
+              setEditingProduct(null);
+              navigateTo('add-product');
+            }}
+            onRequireAuth={handleSignIn}
+            onRefreshProducts={async () => {
+              await loadPublicProducts();
               if (user) await loadUserWorkspace(user);
             }}
-            onOrderCancelled={async () => {
-              if (user) await loadUserWorkspace(user);
-            }}
-            onOpenAdmin={adminAuthorized ? () => navigateTo('admin') : undefined}
           />
         )}
 
-        {activeTab === 'admin' && (
+        {activeRoute === 'add-product' && (
+          <SellerStudio
+            mode="form"
+            user={user}
+            sellerProducts={sellerProducts}
+            editingProduct={editingProduct}
+            onCancelEdit={() => setEditingProduct(null)}
+            onGoToList={() => {
+              setEditingProduct(null);
+              navigateTo('my-products');
+            }}
+            onRequireAuth={handleSignIn}
+            onRefreshProducts={async () => {
+              await loadPublicProducts();
+              if (user) await loadUserWorkspace(user);
+            }}
+          />
+        )}
+
+        {activeRoute === 'affiliates' && (
+          <AffiliateHub
+            user={user}
+            affiliateCode={activeAffiliateCode}
+            products={firestoreProducts}
+            links={affiliateLinks}
+            onRequireAuth={handleSignIn}
+            onCreateLink={handleCreateAffiliateLink}
+            onSimulateClick={handleSimulateClick}
+            onDeleteLink={handleDeleteAffiliateLink}
+            onSelectProduct={setSelectedProduct}
+            onOpenSeller={() => {
+              setEditingProduct(null);
+              navigateTo('add-product');
+            }}
+          />
+        )}
+
+        {activeRoute === 'my-purchases' && (
+          <PurchasesAndCouponsView
+            mode="purchases"
+            user={user}
+            orders={orders}
+            coupons={coupons}
+            onSignIn={handleSignIn}
+            onOrderCancelled={async () => {
+              if (user) await loadUserWorkspace(user);
+            }}
+            onApplyCouponToCart={(code) => {
+              setPendingCouponCode(code);
+              setCartOpen(true);
+            }}
+            onGoToCatalog={() => navigateTo('catalog')}
+          />
+        )}
+
+        {activeRoute === 'coupons' && (
+          <PurchasesAndCouponsView
+            mode="coupons"
+            user={user}
+            orders={orders}
+            coupons={coupons}
+            onSignIn={handleSignIn}
+            onOrderCancelled={async () => {
+              if (user) await loadUserWorkspace(user);
+            }}
+            onApplyCouponToCart={(code) => {
+              setPendingCouponCode(code);
+              setCartOpen(true);
+            }}
+            onGoToCatalog={() => navigateTo('catalog')}
+          />
+        )}
+
+        {activeRoute === 'profile' && (
+          <AccountSettingsView
+            mode="profile"
+            user={user}
+            profile={profile}
+            privateInfo={privateInfo}
+            verification={verification}
+            orders={orders}
+            sellerProducts={sellerProducts}
+            onSignIn={handleSignIn}
+            onSignOut={handleSignOut}
+            onRefreshAccount={async () => {
+              if (user) await loadUserWorkspace(user);
+            }}
+            onNavigate={navigateTo}
+          />
+        )}
+
+        {activeRoute === 'verify-account' && (
+          <AccountSettingsView
+            mode="verify"
+            user={user}
+            profile={profile}
+            privateInfo={privateInfo}
+            verification={verification}
+            orders={orders}
+            sellerProducts={sellerProducts}
+            onSignIn={handleSignIn}
+            onSignOut={handleSignOut}
+            onRefreshAccount={async () => {
+              if (user) await loadUserWorkspace(user);
+            }}
+            onNavigate={navigateTo}
+          />
+        )}
+
+        {activeRoute === 'promotions' && (
+          <AccountSettingsView
+            mode="promotions"
+            user={user}
+            profile={profile}
+            privateInfo={privateInfo}
+            verification={verification}
+            orders={orders}
+            sellerProducts={sellerProducts}
+            onSignIn={handleSignIn}
+            onSignOut={handleSignOut}
+            onRefreshAccount={async () => {
+              if (user) await loadUserWorkspace(user);
+            }}
+            onNavigate={navigateTo}
+          />
+        )}
+
+        {activeRoute === 'admin' && (
           <AdminPanel
             user={user}
             onRequireAuth={handleSignIn}
@@ -915,8 +1134,8 @@ function AngolaMarketPlatform() {
         )}
       </main>
 
-      <footer className="bg-white border-t border-[#D9E2F3] mt-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 text-xs text-[#475569]">
+      <footer className="bg-white border-t border-[#D9E2F3] mt-10 w-full">
+        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-8 sm:py-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 text-xs text-[#475569]">
           <div>
             <div className="inline-flex items-center gap-2.5">
               <img
@@ -931,46 +1150,66 @@ function AngolaMarketPlatform() {
               EMIS
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-6 font-medium">
+          <div className="flex flex-wrap items-center gap-4 sm:gap-6 font-medium">
             <button
               type="button"
               onClick={() => navigateTo('catalog')}
               className="hover:text-[#0B4FD9] cursor-pointer"
             >
-              Catálogo
+              Loja
             </button>
             <button
               type="button"
-              onClick={() => navigateTo('academy')}
+              onClick={() => navigateTo('seller-dashboard')}
               className="hover:text-[#0B4FD9] cursor-pointer"
             >
-              AngolaMarket Academy
+              Vendas
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('my-products')}
+              className="hover:text-[#0B4FD9] cursor-pointer"
+            >
+              Produtos
             </button>
             <button
               type="button"
               onClick={() => navigateTo('affiliates')}
               className="hover:text-[#0B4FD9] cursor-pointer"
             >
-              Afiliados
+              Para afiliados
             </button>
             <button
               type="button"
-              onClick={() => navigateTo('seller')}
+              onClick={() => navigateTo('my-purchases')}
               className="hover:text-[#0B4FD9] cursor-pointer"
             >
-              Vender
+              Compras
             </button>
             <button
               type="button"
               onClick={() => navigateTo('wallet')}
               className="hover:text-[#0B4FD9] cursor-pointer"
             >
-              Carteira
+              Transações (saques)
             </button>
           </div>
           <div>© 2026 AngolaMarket · Luanda, Angola</div>
         </div>
       </footer>
+
+      <NavigationDrawer
+        open={drawerOpen}
+        activeRoute={activeRoute}
+        user={user}
+        profile={profile}
+        adminAuthorized={adminAuthorized}
+        logoUrl={BRAND_LOGO_URL}
+        onClose={() => setDrawerOpen(false)}
+        onNavigate={navigateTo}
+        onSignIn={handleSignIn}
+        onSignOut={handleSignOut}
+      />
 
       <ProductDetailModal
         product={selectedProduct}
@@ -988,7 +1227,9 @@ function AngolaMarketPlatform() {
         items={cart}
         user={user}
         privateInfo={privateInfo}
+        coupons={coupons}
         initialReferralCode={referralCodeParam}
+        initialCouponCode={pendingCouponCode}
         onClose={() => setCartOpen(false)}
         onUpdateQty={handleUpdateQty}
         onRemoveItem={handleRemoveItem}
@@ -1005,7 +1246,7 @@ function AngolaMarketPlatform() {
       {toastMessage && (
         <div
           role="status"
-          className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-lg bg-[#0B2252] text-white text-xs font-semibold shadow-lg border border-white/15"
+          className="fixed bottom-4 right-4 left-4 sm:left-auto z-50 px-4 py-3 rounded-lg bg-[#0B2252] text-white text-xs font-semibold shadow-lg border border-white/15 text-center sm:text-left"
         >
           {toastMessage}
         </div>

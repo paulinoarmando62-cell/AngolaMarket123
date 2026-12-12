@@ -44,7 +44,7 @@
     },
     "UserPrivateInfo": {
       "title": "UserPrivateInfo",
-      "description": "Isolated private PII and payout info for an AngolaMarket user.",
+      "description": "Isolated private PII, payout info, and notification preferences for an AngolaMarket user.",
       "type": "object",
       "properties": {
         "uid": {
@@ -74,12 +74,211 @@
           "type": "string",
           "maxLength": 40
         },
+        "promoAlerts": {
+          "type": "boolean"
+        },
+        "newsUpdates": {
+          "type": "boolean"
+        },
+        "orderAlerts": {
+          "type": "boolean"
+        },
+        "affiliateTips": {
+          "type": "boolean"
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"
         }
       },
       "required": ["uid", "email", "updatedAt"]
+    },
+    "UserAddress": {
+      "title": "UserAddress",
+      "description": "Saved delivery or pickup address for an AngolaMarket user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "recipientName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 30
+        },
+        "province": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "address": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 240
+        },
+        "isDefault": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "label",
+        "recipientName",
+        "phone",
+        "province",
+        "address",
+        "isDefault",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AccountVerification": {
+      "title": "AccountVerification",
+      "description": "KYC verification submission for buyers and sellers on AngolaMarket.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "accountType": {
+          "type": "string",
+          "enum": ["particular", "empresa"]
+        },
+        "documentNumber": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 40
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 30
+        },
+        "province": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "documentPhotoUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "verified", "rejected"]
+        },
+        "reviewNote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "accountType",
+        "documentNumber",
+        "phone",
+        "province",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Coupon": {
+      "title": "Coupon",
+      "description": "Promotional discount coupon usable on AngolaMarket checkout.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 200
+        },
+        "discountType": {
+          "type": "string",
+          "enum": ["percent", "fixed"]
+        },
+        "discountValue": {
+          "type": "number"
+        },
+        "minOrderAoa": {
+          "type": "number"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "expiresLabel": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "code",
+        "title",
+        "description",
+        "discountType",
+        "discountValue",
+        "minOrderAoa",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "Product": {
       "title": "Product",
@@ -193,6 +392,10 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "sellerIds": {
+          "type": "array",
+          "description": "Up to 20 seller UIDs associated with this order."
+        },
         "buyerName": {
           "type": "string",
           "minLength": 2,
@@ -230,6 +433,13 @@
         },
         "shippingAoa": {
           "type": "number"
+        },
+        "discountAoa": {
+          "type": "number"
+        },
+        "couponCode": {
+          "type": "string",
+          "maxLength": 32
         },
         "totalAoa": {
           "type": "number"
@@ -279,6 +489,12 @@
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "buyerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sellerId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
@@ -531,7 +747,19 @@
     },
     "/users/{userId}/private/{docId}": {
       "schema": { "$ref": "#/entities/UserPrivateInfo" },
-      "description": "Owner-only PII and payout details."
+      "description": "Owner-only PII, payout details, and notification preferences."
+    },
+    "/users/{userId}/addresses/{addressId}": {
+      "schema": { "$ref": "#/entities/UserAddress" },
+      "description": "Saved delivery and seller pickup addresses."
+    },
+    "/verifications/{userId}": {
+      "schema": { "$ref": "#/entities/AccountVerification" },
+      "description": "KYC verification submissions reviewed by admins."
+    },
+    "/coupons/{couponId}": {
+      "schema": { "$ref": "#/entities/Coupon" },
+      "description": "Active discount coupons managed by admins."
     },
     "/products/{productId}": {
       "schema": { "$ref": "#/entities/Product" },
@@ -543,7 +771,7 @@
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },
-      "description": "Customer orders with delivery and payment method info."
+      "description": "Customer orders with delivery, seller attribution, coupon, and payment info."
     },
     "/orders/{orderId}/items/{itemId}": {
       "schema": { "$ref": "#/entities/OrderItem" },

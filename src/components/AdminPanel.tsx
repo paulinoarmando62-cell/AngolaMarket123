@@ -14,6 +14,7 @@ import {
 } from 'firebase/firestore';
 import {
   Award,
+  BadgeCheck,
   CheckCircle2,
   PauseCircle,
   PlayCircle,
@@ -21,11 +22,15 @@ import {
   RefreshCw,
   ShieldAlert,
   Star,
+  TicketPercent,
   Trash2,
+  XCircle,
 } from 'lucide-react';
 import { ADMIN_EMAIL, db, handleFirestoreError, isAdminUser, OperationType } from '../firebase';
 import type {
+  AccountVerificationRecord,
   AffiliateLinkRecord,
+  CouponRecord,
   OrderRecord,
   OrderStatus,
   Product,
@@ -40,6 +45,7 @@ import {
   formatAoa,
   ORDER_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
+  sanitizeId,
   WITHDRAWAL_METHOD_LABELS,
   WITHDRAWAL_STATUS_LABELS,
 } from '../utils/format';
@@ -50,7 +56,14 @@ interface AdminPanelProps {
   onCatalogMutated: () => Promise<void>;
 }
 
-type AdminSection = 'orders' | 'products' | 'users' | 'affiliates' | 'withdrawals';
+type AdminSection =
+  | 'orders'
+  | 'products'
+  | 'users'
+  | 'affiliates'
+  | 'withdrawals'
+  | 'verifications'
+  | 'coupons';
 
 const ALL_ORDER_STATUSES: OrderStatus[] = [
   'pending',
@@ -71,8 +84,18 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [affiliateLinks, setAffiliateLinks] = useState<AffiliateLinkRecord[]>([]);
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>([]);
+  const [verifications, setVerifications] = useState<AccountVerificationRecord[]>([]);
+  const [coupons, setCoupons] = useState<CouponRecord[]>([]);
   const [creditAmounts, setCreditAmounts] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
+
+  // New coupon form
+  const [newCouponCode, setNewCouponCode] = useState('');
+  const [newCouponTitle, setNewCouponTitle] = useState('');
+  const [newCouponDesc, setNewCouponDesc] = useState('');
+  const [newCouponType, setNewCouponType] = useState<'percent' | 'fixed'>('percent');
+  const [newCouponValue, setNewCouponValue] = useState('10');
+  const [newCouponMinOrder, setNewCouponMinOrder] = useState('20000');
 
   const authorized = isAdminUser(user);
 
@@ -87,12 +110,22 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
     if (!authorized) return;
     setLoading(true);
     try {
-      const [ordersSnap, productsSnap, usersSnap, linksSnap, withdrawalsSnap] = await Promise.all([
+      const [
+        ordersSnap,
+        productsSnap,
+        usersSnap,
+        linksSnap,
+        withdrawalsSnap,
+        verificationsSnap,
+        couponsSnap,
+      ] = await Promise.all([
         getDocs(query(collection(db, 'orders'), limit(50))),
         getDocs(query(collection(db, 'products'), limit(50))),
         getDocs(query(collection(db, 'users'), limit(50))),
         getDocs(query(collection(db, 'affiliateLinks'), limit(50))),
         getDocs(query(collection(db, 'withdrawals'), limit(50))),
+        getDocs(query(collection(db, 'verifications'), limit(50))),
+        getDocs(query(collection(db, 'coupons'), limit(50))),
       ]);
 
       setOrders(
@@ -125,6 +158,18 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
           ...(d.data() as Omit<WithdrawalRecord, 'id'>),
         }))
       );
+      setVerifications(
+        verificationsSnap.docs.map((d) => ({
+          ...(d.data() as AccountVerificationRecord),
+          uid: d.id,
+        }))
+      );
+      setCoupons(
+        couponsSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<CouponRecord, 'id'>),
+        }))
+      );
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'admin_dashboard');
     } finally {
@@ -146,7 +191,7 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
           </h1>
           <p className="text-sm text-[#475569] leading-relaxed">
             Inicia sessão com a conta de administrador ({ADMIN_EMAIL}) para gerir encomendas,
-            produtos, utilizadores, afiliados e saques.
+            produtos, utilizadores, verificações, cupões e saques.
           </p>
           <button
             type="button"
@@ -362,6 +407,96 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
     }
   };
 
+  const handleReviewVerification = async (
+    v: AccountVerificationRecord,
+    nextStatus: 'verified' | 'rejected'
+  ) => {
+    try {
+      await updateDoc(doc(db, 'verifications', v.uid), {
+        status: nextStatus,
+        reviewNote:
+          nextStatus === 'verified'
+            ? 'Conta validada pela administração AngolaMarket.'
+            : 'Dados inválidos ou ilegíveis. Volta a submeter.',
+        updatedAt: serverTimestamp(),
+      });
+      setVerifications((prev) =>
+        prev.map((item) => (item.uid === v.uid ? { ...item, status: nextStatus } : item))
+      );
+      notify(
+        nextStatus === 'verified'
+          ? `Conta de ${v.displayName} verificada!`
+          : `Verificação de ${v.displayName} rejeitada.`
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `verifications/${v.uid}`);
+    }
+  };
+
+  const handleCreateCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanCode = newCouponCode
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '')
+      .slice(0, 32);
+    const cleanTitle = newCouponTitle.trim().slice(0, 80);
+    const cleanDesc = newCouponDesc.trim().slice(0, 200);
+    const val = Math.max(1, Math.round(Number(newCouponValue) || 0));
+    const minOrd = Math.max(0, Math.round(Number(newCouponMinOrder) || 0));
+
+    if (cleanCode.length < 3 || cleanTitle.length < 3 || cleanDesc.length < 4) {
+      notify('Preenche o código, título e descrição do cupão.');
+      return;
+    }
+
+    const couponId = sanitizeId(cleanCode);
+    try {
+      await setDoc(doc(db, 'coupons', couponId), {
+        code: cleanCode,
+        title: cleanTitle,
+        description: cleanDesc,
+        discountType: newCouponType,
+        discountValue: val,
+        minOrderAoa: minOrd,
+        active: true,
+        expiresLabel: 'Campanha AngolaMarket',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      setNewCouponCode('');
+      setNewCouponTitle('');
+      setNewCouponDesc('');
+      notify(`Cupão ${cleanCode} publicado.`);
+      await loadAdminData();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `coupons/${couponId}`);
+    }
+  };
+
+  const handleToggleCoupon = async (c: CouponRecord) => {
+    try {
+      await updateDoc(doc(db, 'coupons', c.id), {
+        active: !c.active,
+        updatedAt: serverTimestamp(),
+      });
+      setCoupons((prev) => prev.map((item) => (item.id === c.id ? { ...item, active: !c.active } : item)));
+      notify(`Cupão ${c.code} ${!c.active ? 'ativado' : 'desativado'}.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `coupons/${c.id}`);
+    }
+  };
+
+  const handleDeleteCoupon = async (couponId: string) => {
+    try {
+      await deleteDoc(doc(db, 'coupons', couponId));
+      setCoupons((prev) => prev.filter((c) => c.id !== couponId));
+      notify('Cupão eliminado.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `coupons/${couponId}`);
+    }
+  };
+
   const grossRevenue = orders
     .filter((o) => o.status !== 'cancelled')
     .reduce((sum, o) => sum + o.totalAoa, 0);
@@ -369,17 +504,17 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
   const pendingWithdrawalsCount = withdrawals.filter((w) => w.status === 'pending').length;
 
   return (
-    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
+    <section className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-8">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#D9E2F3] pb-6">
         <div>
           <div className="text-xs font-semibold uppercase tracking-wider text-[#0B4FD9]">
             Administração · {ADMIN_EMAIL}
           </div>
-          <h1 className="font-display text-3xl font-bold text-[#0F1E3D] mt-1">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F1E3D] mt-1">
             Painel de Controlo AngolaMarket
           </h1>
           <p className="text-sm text-[#475569] mt-1">
-            Gere encomendas, modera anúncios, credita saldos e aprova levantamentos da carteira.
+            Gere encomendas, modera anúncios, verifica contas, publica cupões e aprova saques.
           </p>
         </div>
 
@@ -402,31 +537,31 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
       )}
 
       {/* 4-column Admin KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-[#D9E2F3] rounded-xl p-5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+        <div className="bg-white border border-[#D9E2F3] rounded-xl p-4 sm:p-5">
           <div className="text-xs text-[#475569]">Volume de Vendas</div>
-          <div className="font-display text-2xl font-bold text-[#0F1E3D] mt-1 tabular-nums">
+          <div className="font-display text-xl sm:text-2xl font-bold text-[#0F1E3D] mt-1 tabular-nums">
             {formatAoa(grossRevenue)}
           </div>
           <div className="text-xs text-[#64748B] mt-1 tabular-nums">{orders.length} pedidos</div>
         </div>
-        <div className="bg-white border border-[#D9E2F3] rounded-xl p-5">
+        <div className="bg-white border border-[#D9E2F3] rounded-xl p-4 sm:p-5">
           <div className="text-xs text-[#475569]">Produtos no Catálogo</div>
-          <div className="font-display text-2xl font-bold text-[#0F1E3D] mt-1 tabular-nums">
+          <div className="font-display text-xl sm:text-2xl font-bold text-[#0F1E3D] mt-1 tabular-nums">
             {activeProductsCount} / {products.length}
           </div>
           <div className="text-xs text-[#64748B] mt-1">Ativos / Total</div>
         </div>
-        <div className="bg-white border border-[#D9E2F3] rounded-xl p-5">
+        <div className="bg-white border border-[#D9E2F3] rounded-xl p-4 sm:p-5">
           <div className="text-xs text-[#475569]">Utilizadores Registados</div>
-          <div className="font-display text-2xl font-bold text-[#0F1E3D] mt-1 tabular-nums">
+          <div className="font-display text-xl sm:text-2xl font-bold text-[#0F1E3D] mt-1 tabular-nums">
             {users.length}
           </div>
-          <div className="text-xs text-[#64748B] mt-1">Compradores, vendedores e afiliados</div>
+          <div className="text-xs text-[#64748B] mt-1">Compradores e lojas</div>
         </div>
-        <div className="bg-white border border-[#D9E2F3] rounded-xl p-5">
+        <div className="bg-white border border-[#D9E2F3] rounded-xl p-4 sm:p-5">
           <div className="text-xs text-[#475569]">Saques Pendentes</div>
-          <div className="font-display text-2xl font-bold text-[#0B4FD9] mt-1 tabular-nums">
+          <div className="font-display text-xl sm:text-2xl font-bold text-[#0B4FD9] mt-1 tabular-nums">
             {pendingWithdrawalsCount}
           </div>
           <div className="text-xs text-[#64748B] mt-1 tabular-nums">
@@ -436,7 +571,7 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
       </div>
 
       {/* Section Tabs */}
-      <div className="flex items-center gap-1 p-1 bg-[#EBF1FC] border border-[#D9E2F3] rounded-lg w-fit overflow-x-auto max-w-full">
+      <div className="flex items-center gap-1 p-1 bg-[#EBF1FC] border border-[#D9E2F3] rounded-lg overflow-x-auto max-w-full">
         {(
           [
             ['orders', `Pedidos (${orders.length})`],
@@ -444,13 +579,15 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
             ['users', `Utilizadores (${users.length})`],
             ['affiliates', `Afiliados (${affiliateLinks.length})`],
             ['withdrawals', `Saques (${withdrawals.length})`],
+            ['verifications', `Verificações (${verifications.length})`],
+            ['coupons', `Cupões (${coupons.length})`],
           ] as Array<[AdminSection, string]>
         ).map(([key, label]) => (
           <button
             key={key}
             type="button"
             onClick={() => setSection(key)}
-            className={`px-4 py-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+            className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               section === key
                 ? 'bg-white text-[#0B4FD9] shadow-sm'
                 : 'text-[#475569] hover:text-[#0F1E3D]'
@@ -779,6 +916,224 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Verifications Management */}
+      {section === 'verifications' && (
+        <div className="bg-white border border-[#D9E2F3] rounded-xl overflow-hidden">
+          {verifications.length === 0 ? (
+            <div className="p-10 text-center text-sm text-[#475569]">
+              Ainda não existem pedidos de verificação de conta.
+            </div>
+          ) : (
+            <div className="divide-y divide-[#D9E2F3]">
+              {verifications.map((v) => (
+                <div
+                  key={v.uid}
+                  className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-bold text-[#0F1E3D]">{v.displayName}</span>
+                      <span className="text-xs text-[#475569]">
+                        ({v.accountType === 'empresa' ? 'Empresa' : 'Particular'})
+                      </span>
+                      <span
+                        className={`text-xs font-semibold ${
+                          v.status === 'verified'
+                            ? 'text-emerald-700'
+                            : v.status === 'rejected'
+                              ? 'text-rose-700'
+                              : 'text-[#0B4FD9]'
+                        }`}
+                      >
+                        ·{' '}
+                        {v.status === 'verified'
+                          ? 'Verificado'
+                          : v.status === 'rejected'
+                            ? 'Rejeitado'
+                            : 'Em análise'}
+                      </span>
+                    </div>
+                    <div className="text-xs text-[#475569] font-mono">
+                      Doc: {v.documentNumber} · {v.phone} · {v.province}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleReviewVerification(v, 'verified')}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] cursor-pointer"
+                    >
+                      <BadgeCheck className="w-3.5 h-3.5" />
+                      <span>Aprovar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleReviewVerification(v, 'rejected')}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-rose-200 text-rose-700 text-xs font-semibold hover:bg-rose-50 cursor-pointer"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      <span>Rejeitar</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Coupons Management */}
+      {section === 'coupons' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form
+            onSubmit={handleCreateCoupon}
+            className="lg:col-span-5 bg-white border border-[#D9E2F3] rounded-xl p-5 space-y-4"
+          >
+            <div className="flex items-center gap-2 pb-2 border-b border-[#EFF4FF]">
+              <TicketPercent className="w-5 h-5 text-[#0B4FD9]" />
+              <h2 className="font-display text-base font-bold text-[#0F1E3D]">Criar Novo Cupão</h2>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">Código</label>
+                <input
+                  type="text"
+                  required
+                  value={newCouponCode}
+                  onChange={(e) => setNewCouponCode(e.target.value.toUpperCase())}
+                  placeholder="ANGOLA15"
+                  className="w-full px-3 py-2 rounded-lg border border-[#D9E2F3] text-xs font-mono uppercase focus:outline-none focus:border-[#0B4FD9]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">Tipo</label>
+                <select
+                  value={newCouponType}
+                  onChange={(e) => setNewCouponType(e.target.value as 'percent' | 'fixed')}
+                  className="w-full px-3 py-2 rounded-lg border border-[#D9E2F3] text-xs bg-white focus:outline-none focus:border-[#0B4FD9]"
+                >
+                  <option value="percent">Percentagem (%)</option>
+                  <option value="fixed">Valor Fixo (Kz)</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">Título</label>
+              <input
+                type="text"
+                required
+                value={newCouponTitle}
+                onChange={(e) => setNewCouponTitle(e.target.value)}
+                placeholder="Ex: 15% em Electrónicos"
+                className="w-full px-3 py-2 rounded-lg border border-[#D9E2F3] text-xs focus:outline-none focus:border-[#0B4FD9]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">Descrição</label>
+              <input
+                type="text"
+                required
+                value={newCouponDesc}
+                onChange={(e) => setNewCouponDesc(e.target.value)}
+                placeholder="Válido em compras selecionadas..."
+                className="w-full px-3 py-2 rounded-lg border border-[#D9E2F3] text-xs focus:outline-none focus:border-[#0B4FD9]"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
+                  Desconto ({newCouponType === 'percent' ? '%' : 'Kz'})
+                </label>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  value={newCouponValue}
+                  onChange={(e) => setNewCouponValue(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#D9E2F3] text-xs tabular-nums focus:outline-none focus:border-[#0B4FD9]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
+                  Compra Mínima (Kz)
+                </label>
+                <input
+                  type="number"
+                  required
+                  min={0}
+                  value={newCouponMinOrder}
+                  onChange={(e) => setNewCouponMinOrder(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#D9E2F3] text-xs tabular-nums focus:outline-none focus:border-[#0B4FD9]"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] cursor-pointer"
+            >
+              Publicar Cupão
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 bg-white border border-[#D9E2F3] rounded-xl overflow-hidden">
+            {coupons.length === 0 ? (
+              <div className="p-8 text-center text-sm text-[#475569]">
+                Sem cupões personalizados publicados ainda (os clientes têm acesso aos cupões
+                iniciais BEMVINDO10 e LUANDA2500).
+              </div>
+            ) : (
+              <div className="divide-y divide-[#D9E2F3]">
+                {coupons.map((c) => (
+                  <div
+                    key={c.id}
+                    className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-[#0B4FD9]">
+                          {c.code}
+                        </span>
+                        <span className="text-sm font-semibold text-[#0F1E3D]">{c.title}</span>
+                      </div>
+                      <div className="text-xs text-[#475569] mt-0.5 tabular-nums">
+                        Desconto:{' '}
+                        {c.discountType === 'percent'
+                          ? `${c.discountValue}%`
+                          : formatAoa(c.discountValue)}{' '}
+                        · Mín: {formatAoa(c.minOrderAoa)} · {c.active ? 'Ativo' : 'Inativo'}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleCoupon(c)}
+                        className="px-3 py-1.5 rounded-lg border border-[#D9E2F3] text-xs font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
+                      >
+                        {c.active ? 'Desativar' : 'Ativar'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCoupon(c.id)}
+                        aria-label={`Eliminar cupão ${c.code}`}
+                        className="p-2 rounded-lg border border-[#D9E2F3] text-[#64748B] hover:text-rose-700 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </section>

@@ -26,6 +26,8 @@ export type OrderStatus =
 
 export type UserRole = 'buyer' | 'seller' | 'affiliate';
 
+export type VerificationStatus = 'pending' | 'verified' | 'rejected';
+
 export const VALIDATION_LIMITS = {
   idPattern: /^[a-zA-Z0-9_-]+$/,
   titleMin: 3,
@@ -105,6 +107,52 @@ export interface UserPrivateInfo {
   province?: string;
   address?: string;
   iban?: string;
+  promoAlerts?: boolean;
+  newsUpdates?: boolean;
+  orderAlerts?: boolean;
+  affiliateTips?: boolean;
+  updatedAt?: Timestamp;
+}
+
+export interface UserAddress {
+  id: string;
+  uid: string;
+  label: string;
+  recipientName: string;
+  phone: string;
+  province: string;
+  address: string;
+  isDefault: boolean;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface AccountVerificationRecord {
+  uid: string;
+  displayName: string;
+  accountType: 'particular' | 'empresa';
+  documentNumber: string;
+  phone: string;
+  province: string;
+  documentPhotoUrl?: string;
+  status: VerificationStatus;
+  reviewNote?: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface CouponRecord {
+  id: string;
+  code: string;
+  title: string;
+  description: string;
+  discountType: 'percent' | 'fixed';
+  discountValue: number;
+  minOrderAoa: number;
+  active: boolean;
+  expiresLabel?: string;
+  isStarter?: boolean;
+  createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
 
@@ -112,6 +160,7 @@ export interface OrderRecord {
   id: string;
   orderCode: string;
   buyerId: string;
+  sellerIds?: string[];
   buyerName: string;
   buyerPhone: string;
   province: string;
@@ -121,6 +170,8 @@ export interface OrderRecord {
   status: OrderStatus;
   subtotalAoa: number;
   shippingAoa: number;
+  discountAoa?: number;
+  couponCode?: string;
   totalAoa: number;
   itemsCount: number;
   affiliateCode?: string;
@@ -132,6 +183,7 @@ export interface OrderItemRecord {
   id: string;
   orderId: string;
   buyerId: string;
+  sellerId?: string;
   productId: string;
   title: string;
   productType: ProductType;

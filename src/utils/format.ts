@@ -104,3 +104,54 @@ export function generateAffiliateCode(displayName: string, uid: string): string 
   const suffix = uid.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4);
   return `KIK${cleanName || 'USER'}${suffix || '2026'}`.slice(0, 16);
 }
+
+export interface CouponCandidate {
+  id: string;
+  code: string;
+  title: string;
+  description: string;
+  discountType: 'percent' | 'fixed';
+  discountValue: number;
+  minOrderAoa: number;
+  active: boolean;
+  expiresLabel?: string;
+  isStarter?: boolean;
+}
+
+export const STARTER_COUPONS: CouponCandidate[] = [
+  {
+    id: 'starter_bemvindo10',
+    code: 'BEMVINDO10',
+    title: '10% de Desconto de Boas-Vindas',
+    description: 'Válido em compras a partir de 20.000 Kz em qualquer categoria.',
+    discountType: 'percent',
+    discountValue: 10,
+    minOrderAoa: 20000,
+    active: true,
+    expiresLabel: 'Válido na primeira ou próxima compra',
+    isStarter: true,
+  },
+  {
+    id: 'starter_luanda2500',
+    code: 'LUANDA2500',
+    title: '2.500 Kz de Desconto Direto',
+    description: 'Desconto imediato de 2.500 Kz no valor total em compras desde 15.000 Kz.',
+    discountType: 'fixed',
+    discountValue: 2500,
+    minOrderAoa: 15000,
+    active: true,
+    expiresLabel: 'Campanha AngolaMarket 2026',
+    isStarter: true,
+  },
+];
+
+export function calculateCouponDiscount(coupon: CouponCandidate, subtotalAoa: number): number {
+  if (!coupon.active || subtotalAoa < coupon.minOrderAoa) {
+    return 0;
+  }
+  if (coupon.discountType === 'percent') {
+    return Math.min(subtotalAoa, Math.round((subtotalAoa * coupon.discountValue) / 100));
+  }
+  return Math.min(subtotalAoa, Math.round(coupon.discountValue));
+}
+
