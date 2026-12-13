@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { collection, doc, serverTimestamp, writeBatch } from 'firebase/firestore';
-import { CheckCircle2, Minus, Plus, ShoppingBag, Tag, Trash2, X } from 'lucide-react';
+import { Check, CheckCircle2, Copy, Minus, Plus, ShoppingBag, Tag, Trash2, X } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   CartItem,
   CouponRecord,
   OrderRecord,
   PaymentMethod,
+  PlatformPaymentConfig,
   UserPrivateInfo,
 } from '../types';
 import {
@@ -28,6 +29,7 @@ interface CartDrawerProps {
   user: User | null;
   privateInfo: UserPrivateInfo | null;
   coupons: CouponRecord[];
+  paymentConfig?: PlatformPaymentConfig | null;
   initialReferralCode: string;
   initialCouponCode?: string;
   onClose: () => void;
@@ -45,6 +47,7 @@ export function CartDrawer({
   user,
   privateInfo,
   coupons,
+  paymentConfig,
   initialReferralCode,
   initialCouponCode = '',
   onClose,
@@ -74,6 +77,7 @@ export function CartDrawer({
   const [errorMsg, setErrorMsg] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
   const [abandonedCheckoutId, setAbandonedCheckoutId] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const availableCoupons: CouponCandidate[] =
     coupons.length > 0 ? coupons.filter((c) => c.active) : STARTER_COUPONS;
@@ -145,6 +149,19 @@ export function CartDrawer({
     setStep('checkout');
   };
 
+  const handleCopyText = async (key: string, value: string) => {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((curr) => (curr === key ? null : curr));
+      }, 2000);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  };
+
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
@@ -177,15 +194,23 @@ export function CartDrawer({
     const orderId = sanitizeId(orderDocRef.id);
     const orderCode = `AMK-${Math.floor(100000 + Math.random() * 900000)}`;
     const paymentRef =
-      paymentMethod === 'referencia'
-        ? `ENT 00412 · REF ${Math.floor(100000000 + Math.random() * 900000000)}`
-        : paymentMethod === 'multicaixa_express'
-          ? `MCX-${cleanPhone.replace(/\D/g, '').slice(-9)}`
-          : paymentMethod === 'paypay'
-            ? `PAYPAY-${orderCode}`
-            : 'CASH ON DELIVERY · PAGAMENTO NA ENTREGA';
+      paymentMethod === 'transferencia'
+        ? paymentConfig?.iban
+          ? `IBAN ${paymentConfig.iban}`.slice(0, 120)
+          : `TRANSF-${orderCode}`
+        : paymentMethod === 'referencia'
+          ? paymentConfig?.referenceEntity && paymentConfig?.referenceCode
+            ? `ENT ${paymentConfig.referenceEntity} · REF ${paymentConfig.referenceCode}`.slice(0, 120)
+            : `ENT 00412 · REF ${Math.floor(100000000 + Math.random() * 900000000)}`
+          : paymentMethod === 'multicaixa_express'
+            ? paymentConfig?.multicaixaExpressNumber
+              ? `MCX ${paymentConfig.multicaixaExpressNumber}`.slice(0, 120)
+              : `MCX-${cleanPhone.replace(/\D/g, '').slice(-9)}`
+            : paymentMethod === 'paypay'
+              ? `PAYPAY-${orderCode}`
+              : 'CASH ON DELIVERY · PAGAMENTO NA ENTREGA';
 
-    const status = paymentMethod === 'multicaixa_express' || paymentMethod === 'paypay' ? 'paid' : 'pending';
+    const status = paymentMethod === 'paypay' ? 'paid' : 'pending';
     const sellerIds = Array.from(
       new Set(items.map((i) => sanitizeId(i.product.sellerId)).filter(Boolean))
     ).slice(0, 20);
@@ -385,18 +410,26 @@ export function CartDrawer({
               </div>
 
               <div className="border border-[#D9E2F3] rounded-xl p-5 space-y-3 text-sm">
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-2">
                   <span className="text-[#475569]">Método de Pagamento</span>
-                  <span className="font-semibold text-[#0F1E3D]">
+                  <span className="font-semibold text-[#0F1E3D] text-right">
                     {PAYMENT_METHOD_LABELS[confirmedOrder.paymentMethod].name}
                   </span>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-2 items-center">
                   <span className="text-[#475569]">Referência / Dados</span>
-                  <span className="font-mono text-xs font-semibold text-[#0F1E3D]">
+                  <span className="font-mono text-xs font-semibold text-[#0F1E3D] text-right break-all">
                     {confirmedOrder.paymentReference}
                   </span>
                 </div>
+                {confirmedOrder.paymentMethod === 'transferencia' && paymentConfig?.ibanHolder && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[#475569]">Titular / Banco</span>
+                    <span className="text-xs font-semibold text-[#0F1E3D] text-right">
+                      {paymentConfig.ibanHolder}
+                    </span>
+                  </div>
+                )}
                 {confirmedOrder.couponCode && (
                   <div className="flex justify-between text-emerald-700">
                     <span>Cupão ({confirmedOrder.couponCode})</span>
@@ -412,6 +445,46 @@ export function CartDrawer({
                   </span>
                 </div>
               </div>
+
+              {(confirmedOrder.paymentMethod === 'transferencia' ||
+                confirmedOrder.paymentMethod === 'multicaixa_express' ||
+                confirmedOrder.paymentMethod === 'referencia') &&
+                confirmedOrder.paymentReference && (
+                  <div className="p-4 rounded-xl bg-[#EFF4FF] border border-[#BFDBFE] space-y-2 text-xs">
+                    <div className="font-bold text-[#0B4FD9]">
+                      Dados da Plataforma para Efetuar o Pagamento
+                    </div>
+                    <p className="text-[#1E3A8A] leading-relaxed">
+                      Usa a coordenada abaixo e indica o código{' '}
+                      <strong className="font-mono">{confirmedOrder.orderCode}</strong> na
+                      descrição se aplicável:
+                    </p>
+                    <div className="flex items-center justify-between gap-2 bg-white border border-[#D9E2F3] rounded-lg px-3 py-2">
+                      <span className="font-mono font-semibold text-[#0F1E3D] break-all">
+                        {confirmedOrder.paymentReference}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopyText('confirmed_ref', confirmedOrder.paymentReference || '')
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#0B4FD9] text-white font-semibold shrink-0 cursor-pointer"
+                      >
+                        {copiedKey === 'confirmed_ref' ? (
+                          <>
+                            <Check className="w-3 h-3" />
+                            <span>Copiado</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copiar</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
               <button
                 type="button"
@@ -667,6 +740,127 @@ export function CartDrawer({
                     );
                   })}
                 </div>
+
+                {/* Admin-configured Platform Payment Coordinates */}
+                {paymentMethod === 'transferencia' && (
+                  <div className="mt-3 p-3.5 rounded-xl bg-[#0B2252] text-white space-y-2 text-xs">
+                    <div className="font-semibold text-[#93C5FD]">
+                      IBAN da Plataforma para Transferência
+                    </div>
+                    {paymentConfig?.iban ? (
+                      <>
+                        <div className="flex items-center justify-between gap-2 bg-white/10 border border-white/15 rounded-lg px-3 py-2">
+                          <span className="font-mono font-bold break-all">{paymentConfig.iban}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyText('iban', paymentConfig.iban)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white text-[#0B2252] font-semibold shrink-0 cursor-pointer"
+                          >
+                            {copiedKey === 'iban' ? (
+                              <>
+                                <Check className="w-3 h-3" />
+                                <span>Copiado</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" />
+                                <span>Copiar</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        {paymentConfig.ibanHolder && (
+                          <div className="text-white/85">
+                            Titular / Banco: <strong>{paymentConfig.ibanHolder}</strong>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div className="text-white/80">
+                        O IBAN da plataforma ainda não foi configurado pelo administrador.
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {paymentMethod === 'multicaixa_express' && (
+                  <div className="mt-3 p-3.5 rounded-xl bg-[#0B2252] text-white space-y-2 text-xs">
+                    <div className="font-semibold text-[#93C5FD]">
+                      Número Multicaixa Express da Plataforma
+                    </div>
+                    {paymentConfig?.multicaixaExpressNumber ? (
+                      <div className="flex items-center justify-between gap-2 bg-white/10 border border-white/15 rounded-lg px-3 py-2">
+                        <span className="font-mono font-bold">
+                          {paymentConfig.multicaixaExpressNumber}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopyText('mcx', paymentConfig.multicaixaExpressNumber)
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white text-[#0B2252] font-semibold shrink-0 cursor-pointer"
+                        >
+                          {copiedKey === 'mcx' ? (
+                            <>
+                              <Check className="w-3 h-3" />
+                              <span>Copiado</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" />
+                              <span>Copiar</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="text-white/80">
+                        O número Multicaixa Express da plataforma ainda não foi configurado pelo
+                        administrador.
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {paymentMethod === 'referencia' && (
+                  <div className="mt-3 p-3.5 rounded-xl bg-[#0B2252] text-white space-y-2 text-xs">
+                    <div className="font-semibold text-[#93C5FD]">
+                      Dados para Pagamento por Referência
+                    </div>
+                    {paymentConfig?.referenceEntity || paymentConfig?.referenceCode ? (
+                      <div className="flex items-center justify-between gap-2 bg-white/10 border border-white/15 rounded-lg px-3 py-2">
+                        <span className="font-mono font-bold">
+                          Entidade: {paymentConfig.referenceEntity || '—'} · Referência:{' '}
+                          {paymentConfig.referenceCode || '—'}
+                        </span>
+                        {paymentConfig.referenceCode && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyText('ref', paymentConfig.referenceCode)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white text-[#0B2252] font-semibold shrink-0 cursor-pointer"
+                          >
+                            {copiedKey === 'ref' ? (
+                              <>
+                                <Check className="w-3 h-3" />
+                                <span>Copiado</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" />
+                                <span>Copiar</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="text-white/80">
+                        A Entidade e Referência da plataforma ainda não foram configuradas pelo
+                        administrador.
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div>

@@ -353,7 +353,11 @@ export const AFFILIATE_MODE_LABELS: Record<
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, { name: string; subtitle: string }> = {
   multicaixa_express: {
     name: 'Multicaixa Express',
-    subtitle: 'Confirmação imediata no telemóvel via MCX Express',
+    subtitle: 'Transferência imediata para o número Multicaixa Express da plataforma',
+  },
+  transferencia: {
+    name: 'Transferência Bancária (IBAN)',
+    subtitle: 'Transferência direta para o IBAN oficial da plataforma',
   },
   paypay: {
     name: 'PayPay AO',
@@ -361,7 +365,7 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, { name: string; subtit
   },
   referencia: {
     name: 'Pagamento por Referência',
-    subtitle: 'Entidade 00412 · Válido em qualquer ATM ou Internet Banking',
+    subtitle: 'Entidade e Referência da plataforma válidos em ATM ou Internet Banking',
   },
   entrega: {
     name: 'Cash on Delivery — Pagar apenas no Acto da Entrega',

@@ -37,6 +37,7 @@ import type {
   CartItem,
   CouponRecord,
   OrderRecord,
+  PlatformPaymentConfig,
   Product,
   ProductCategory,
   ProductType,
@@ -96,6 +97,7 @@ function AngolaMarketPlatform() {
   const [affiliateLinks, setAffiliateLinks] = useState<AffiliateLinkRecord[]>([]);
   const [wallet, setWallet] = useState<WalletRecord | null>(null);
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>([]);
+  const [paymentConfig, setPaymentConfig] = useState<PlatformPaymentConfig | null>(null);
   const [referralCodeParam, setReferralCodeParam] = useState('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -145,6 +147,15 @@ function AngolaMarketPlatform() {
       handleFirestoreError(err, OperationType.LIST, 'products');
     } finally {
       setLoadingProducts(false);
+    }
+  }, []);
+
+  const loadPaymentConfig = useCallback(async () => {
+    try {
+      const snap = await getDoc(doc(db, 'platformSettings', 'payments'));
+      setPaymentConfig(snap.exists() ? (snap.data() as PlatformPaymentConfig) : null);
+    } catch {
+      // Ignore if payment settings have not been configured yet
     }
   }, []);
 
@@ -297,7 +308,8 @@ function AngolaMarketPlatform() {
 
   useEffect(() => {
     loadPublicProducts();
-  }, [loadPublicProducts]);
+    loadPaymentConfig();
+  }, [loadPublicProducts, loadPaymentConfig]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (nextUser) => {
@@ -1195,6 +1207,7 @@ function AngolaMarketPlatform() {
             user={user}
             onRequireAuth={handleSignIn}
             onCatalogMutated={loadPublicProducts}
+            onPaymentConfigUpdated={loadPaymentConfig}
           />
         )}
       </main>
@@ -1293,6 +1306,7 @@ function AngolaMarketPlatform() {
         user={user}
         privateInfo={privateInfo}
         coupons={coupons}
+        paymentConfig={paymentConfig}
         initialReferralCode={referralCodeParam}
         initialCouponCode={pendingCouponCode}
         onClose={() => setCartOpen(false)}

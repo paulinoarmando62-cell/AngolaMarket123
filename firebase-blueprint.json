@@ -481,11 +481,11 @@
         },
         "paymentMethod": {
           "type": "string",
-          "enum": ["multicaixa_express", "paypay", "referencia", "entrega"]
+          "enum": ["multicaixa_express", "transferencia", "paypay", "referencia", "entrega"]
         },
         "paymentReference": {
           "type": "string",
-          "maxLength": 64
+          "maxLength": 120
         },
         "status": {
           "type": "string",
@@ -879,6 +879,38 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PlatformPaymentConfig": {
+      "title": "PlatformPaymentConfig",
+      "description": "Admin-configured payment coordinates for the platform (IBAN, Multicaixa Express, and Referência).",
+      "type": "object",
+      "properties": {
+        "iban": {
+          "type": "string",
+          "maxLength": 45
+        },
+        "ibanHolder": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "multicaixaExpressNumber": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "referenceEntity": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "referenceCode": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["iban", "multicaixaExpressNumber", "referenceEntity", "referenceCode", "updatedAt"]
     }
   },
   "firestore": {
@@ -933,6 +965,10 @@
     "/abandonedCheckouts/{checkoutId}": {
       "schema": { "$ref": "#/entities/AbandonedCheckout" },
       "description": "Abandoned checkout sessions linked to sellers for analytics."
+    },
+    "/platformSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformPaymentConfig" },
+      "description": "Platform configuration settings managed by the administrator (such as payment coordinates)."
     }
   }
 }

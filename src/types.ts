@@ -30,6 +30,7 @@ export type AffiliateMode = 'aberta' | 'fechada';
 
 export type PaymentMethod =
   | 'multicaixa_express'
+  | 'transferencia'
   | 'paypay'
   | 'referencia'
   | 'entrega';
@@ -282,5 +283,14 @@ export interface AbandonedCheckoutRecord {
   productSummary: string;
   status: 'abandoned' | 'recovered';
   createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface PlatformPaymentConfig {
+  iban: string;
+  ibanHolder?: string;
+  multicaixaExpressNumber: string;
+  referenceEntity: string;
+  referenceCode: string;
   updatedAt?: Timestamp;
 }

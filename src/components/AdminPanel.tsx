@@ -16,11 +16,14 @@ import {
   Award,
   BadgeCheck,
   CheckCircle2,
+  CreditCard,
+  Landmark,
   PauseCircle,
   PlayCircle,
   PlusCircle,
   RefreshCw,
   ShieldAlert,
+  Smartphone,
   Star,
   TicketPercent,
   Trash2,
@@ -34,6 +37,7 @@ import type {
   OrderItemRecord,
   OrderRecord,
   OrderStatus,
+  PlatformPaymentConfig,
   Product,
   UserProfile,
   UserRole,
@@ -57,6 +61,7 @@ interface AdminPanelProps {
   user: User | null;
   onRequireAuth: () => Promise<void>;
   onCatalogMutated: () => Promise<void>;
+  onPaymentConfigUpdated?: () => Promise<void>;
 }
 
 type AdminSection =
@@ -66,7 +71,8 @@ type AdminSection =
   | 'affiliates'
   | 'withdrawals'
   | 'verifications'
-  | 'coupons';
+  | 'coupons'
+  | 'payments';
 
 const ALL_ORDER_STATUSES: OrderStatus[] = [
   'pending',
@@ -79,7 +85,12 @@ const ALL_ORDER_STATUSES: OrderStatus[] = [
 
 const ALL_WITHDRAWAL_STATUSES: WithdrawalStatus[] = ['pending', 'approved', 'paid', 'cancelled'];
 
-export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanelProps) {
+export function AdminPanel({
+  user,
+  onRequireAuth,
+  onCatalogMutated,
+  onPaymentConfigUpdated,
+}: AdminPanelProps) {
   const [section, setSection] = useState<AdminSection>('orders');
   const [loading, setLoading] = useState(false);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
@@ -93,6 +104,14 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
   const [settlingOrderId, setSettlingOrderId] = useState<string | null>(null);
   const [creditAmounts, setCreditAmounts] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Platform payment coordinates state
+  const [platformIban, setPlatformIban] = useState('');
+  const [platformIbanHolder, setPlatformIbanHolder] = useState('');
+  const [platformMcxNumber, setPlatformMcxNumber] = useState('');
+  const [platformRefEntity, setPlatformRefEntity] = useState('');
+  const [platformRefCode, setPlatformRefCode] = useState('');
+  const [savingPayments, setSavingPayments] = useState(false);
 
   // New coupon form
   const [newCouponCode, setNewCouponCode] = useState('');
@@ -124,6 +143,7 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
         verificationsSnap,
         couponsSnap,
         adminWalletSnap,
+        paymentSettingsSnap,
       ] = await Promise.all([
         getDocs(query(collection(db, 'orders'), limit(50))),
         getDocs(query(collection(db, 'products'), limit(50))),
@@ -133,6 +153,7 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
         getDocs(query(collection(db, 'verifications'), limit(50))),
         getDocs(query(collection(db, 'coupons'), limit(50))),
         getDoc(doc(db, 'wallets', user.uid)),
+        getDoc(doc(db, 'platformSettings', 'payments')),
       ]);
 
       setOrders(
@@ -178,6 +199,14 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
         }))
       );
       setAdminWallet(adminWalletSnap.exists() ? (adminWalletSnap.data() as WalletRecord) : null);
+      if (paymentSettingsSnap.exists()) {
+        const cfg = paymentSettingsSnap.data() as PlatformPaymentConfig;
+        setPlatformIban(cfg.iban || '');
+        setPlatformIbanHolder(cfg.ibanHolder || '');
+        setPlatformMcxNumber(cfg.multicaixaExpressNumber || '');
+        setPlatformRefEntity(cfg.referenceEntity || '');
+        setPlatformRefCode(cfg.referenceCode || '');
+      }
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'admin_dashboard');
     } finally {
@@ -632,6 +661,38 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
     }
   };
 
+  const handleSavePaymentConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanIban = platformIban.trim().slice(0, 45);
+    const cleanHolder = platformIbanHolder.trim().slice(0, 100);
+    const cleanMcx = platformMcxNumber.trim().slice(0, 30);
+    const cleanEntity = platformRefEntity.trim().slice(0, 20);
+    const cleanRefCode = platformRefCode.trim().slice(0, 40);
+
+    if (!cleanIban && !cleanMcx && (!cleanEntity || !cleanRefCode)) {
+      notify('Preenche pelo menos um meio de recebimento (IBAN, Multicaixa Express ou Referência).');
+      return;
+    }
+
+    setSavingPayments(true);
+    try {
+      await setDoc(doc(db, 'platformSettings', 'payments'), {
+        iban: cleanIban,
+        ...(cleanHolder ? { ibanHolder: cleanHolder } : {}),
+        multicaixaExpressNumber: cleanMcx,
+        referenceEntity: cleanEntity,
+        referenceCode: cleanRefCode,
+        updatedAt: serverTimestamp(),
+      });
+      await onPaymentConfigUpdated?.();
+      notify('Dados de pagamento da plataforma guardados e visíveis para os clientes no checkout.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'platformSettings/payments');
+    } finally {
+      setSavingPayments(false);
+    }
+  };
+
   const validOrdersList = orders.filter((o) => o.status !== 'cancelled');
   const grossRevenue = validOrdersList.reduce((sum, o) => sum + o.totalAoa, 0);
   const totalSalesFeesAoa = validOrdersList.reduce(
@@ -726,6 +787,7 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
         {(
           [
             ['orders', `Pedidos (${orders.length})`],
+            ['payments', 'Dados de Pagamento'],
             ['products', `Produtos (${products.length})`],
             ['users', `Utilizadores (${users.length})`],
             ['affiliates', `Afiliados (${affiliateLinks.length})`],
@@ -1330,6 +1392,170 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Platform Payment Coordinates Configuration */}
+      {section === 'payments' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form
+            onSubmit={handleSavePaymentConfig}
+            className="lg:col-span-7 bg-white border border-[#D9E2F3] rounded-xl p-5 sm:p-6 space-y-5"
+          >
+            <div className="flex items-center gap-2.5 pb-3 border-b border-[#EFF4FF]">
+              <Landmark className="w-5 h-5 text-[#0B4FD9]" />
+              <div>
+                <h2 className="font-display text-base sm:text-lg font-bold text-[#0F1E3D]">
+                  Contas de Recebimento da Plataforma
+                </h2>
+                <p className="text-xs text-[#475569]">
+                  Estes dados aparecem automaticamente aos clientes ao escolher Transferência
+                  Bancária (IBAN), Multicaixa Express ou Pagamento por Referência no checkout.
+                </p>
+              </div>
+            </div>
+
+            {/* IBAN */}
+            <div className="p-4 rounded-xl bg-[#F5F8FF] border border-[#D9E2F3] space-y-3">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0B4FD9]">
+                <Landmark className="w-4 h-4" />
+                <span>Transferência Bancária (IBAN da Plataforma)</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
+                    IBAN da Plataforma
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={45}
+                    value={platformIban}
+                    onChange={(e) => setPlatformIban(e.target.value.toUpperCase())}
+                    placeholder="AO06 0040 0000 1234 5678 9012 3"
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] bg-white text-xs font-mono focus:outline-none focus:border-[#0B4FD9]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
+                    Banco / Titular da Conta (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={100}
+                    value={platformIbanHolder}
+                    onChange={(e) => setPlatformIbanHolder(e.target.value)}
+                    placeholder="Ex: BAI · AngolaMarket Comércio Lda"
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] bg-white text-xs focus:outline-none focus:border-[#0B4FD9]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Multicaixa Express */}
+            <div className="p-4 rounded-xl bg-[#F5F8FF] border border-[#D9E2F3] space-y-3">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0B4FD9]">
+                <Smartphone className="w-4 h-4" />
+                <span>Multicaixa Express da Plataforma</span>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
+                  Número de Telefone Multicaixa Express
+                </label>
+                <input
+                  type="text"
+                  maxLength={30}
+                  value={platformMcxNumber}
+                  onChange={(e) => setPlatformMcxNumber(e.target.value)}
+                  placeholder="Ex: +244 923 000 000"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] bg-white text-sm font-mono focus:outline-none focus:border-[#0B4FD9]"
+                />
+                <p className="text-[11px] text-[#64748B] mt-1">
+                  Número associado ao Multicaixa Express onde os clientes efetuam o pagamento.
+                </p>
+              </div>
+            </div>
+
+            {/* Pagamento por Referência */}
+            <div className="p-4 rounded-xl bg-[#F5F8FF] border border-[#D9E2F3] space-y-3">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0B4FD9]">
+                <CreditCard className="w-4 h-4" />
+                <span>Pagamento por Referência</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
+                    Entidade
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={20}
+                    value={platformRefEntity}
+                    onChange={(e) => setPlatformRefEntity(e.target.value)}
+                    placeholder="Ex: 00412"
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] bg-white text-sm font-mono focus:outline-none focus:border-[#0B4FD9]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
+                    Referência / Código Base
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={platformRefCode}
+                    onChange={(e) => setPlatformRefCode(e.target.value)}
+                    placeholder="Ex: 901 234 567"
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] bg-white text-sm font-mono focus:outline-none focus:border-[#0B4FD9]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingPayments}
+              className="w-full sm:w-auto px-6 py-3 rounded-lg bg-[#0B4FD9] text-white text-xs sm:text-sm font-semibold hover:bg-[#083BA8] disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              {savingPayments ? 'A guardar dados...' : 'Guardar Dados de Pagamento'}
+            </button>
+          </form>
+
+          {/* Live Preview of What Customers See */}
+          <div className="lg:col-span-5 bg-white border border-[#D9E2F3] rounded-xl p-5 sm:p-6 space-y-4">
+            <div className="text-xs font-bold uppercase tracking-wider text-[#0B4FD9]">
+              Pré-visualização para o Cliente
+            </div>
+            <p className="text-xs text-[#475569] leading-relaxed">
+              Assim que guardares, estes dados ficam visíveis imediatamente no carrinho e na
+              confirmação da encomenda:
+            </p>
+
+            <div className="space-y-3 text-xs">
+              <div className="p-3.5 rounded-lg border border-[#D9E2F3] bg-[#F5F8FF] space-y-1">
+                <div className="font-semibold text-[#0F1E3D]">Transferência Bancária (IBAN)</div>
+                <div className="font-mono text-[#0B4FD9] break-all">
+                  {platformIban || 'Ainda não definido'}
+                </div>
+                {platformIbanHolder && (
+                  <div className="text-[#475569]">Titular/Banco: {platformIbanHolder}</div>
+                )}
+              </div>
+
+              <div className="p-3.5 rounded-lg border border-[#D9E2F3] bg-[#F5F8FF] space-y-1">
+                <div className="font-semibold text-[#0F1E3D]">Multicaixa Express</div>
+                <div className="font-mono text-[#0B4FD9]">
+                  {platformMcxNumber || 'Ainda não definido'}
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-lg border border-[#D9E2F3] bg-[#F5F8FF] space-y-1">
+                <div className="font-semibold text-[#0F1E3D]">Pagamento por Referência</div>
+                <div className="font-mono text-[#0B4FD9]">
+                  Entidade: {platformRefEntity || '—'} · Referência: {platformRefCode || '—'}
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}

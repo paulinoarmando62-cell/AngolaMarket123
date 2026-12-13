@@ -233,8 +233,8 @@ service cloud.firestore {
         && data.buyerPhone is string && data.buyerPhone.size() >= 6 && data.buyerPhone.size() <= 30
         && data.province is string && data.province.size() >= 2 && data.province.size() <= 60
         && data.deliveryAddress is string && data.deliveryAddress.size() >= 4 && data.deliveryAddress.size() <= 240
-        && data.paymentMethod in ['multicaixa_express', 'paypay', 'referencia', 'entrega']
-        && (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 64))
+        && data.paymentMethod in ['multicaixa_express', 'transferencia', 'paypay', 'referencia', 'entrega']
+        && (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 120))
         && data.status in ['pending', 'paid', 'preparing', 'shipped', 'delivered', 'cancelled']
         && data.subtotalAoa is number && data.subtotalAoa > 0 && data.subtotalAoa <= 100000000
         && data.shippingAoa is number && data.shippingAoa >= 0 && data.shippingAoa <= 500000
@@ -361,6 +361,21 @@ service cloud.firestore {
         && data.productSummary is string && data.productSummary.size() >= 2 && data.productSummary.size() <= 240
         && data.status in ['abandoned', 'recovered']
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformPaymentConfig(data) {
+      return data.keys().hasAll([
+          'iban', 'multicaixaExpressNumber', 'referenceEntity', 'referenceCode', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'iban', 'ibanHolder', 'multicaixaExpressNumber', 'referenceEntity', 'referenceCode', 'updatedAt'
+        ])
+        && data.iban is string && data.iban.size() <= 45
+        && (!('ibanHolder' in data) || (data.ibanHolder is string && data.ibanHolder.size() <= 100))
+        && data.multicaixaExpressNumber is string && data.multicaixaExpressNumber.size() <= 30
+        && data.referenceEntity is string && data.referenceEntity.size() <= 20
+        && data.referenceCode is string && data.referenceCode.size() <= 40
         && data.updatedAt is timestamp;
     }
 
@@ -786,6 +801,21 @@ service cloud.firestore {
           )
         );
       allow delete: if isAdmin();
+    }
+
+    // Platform Payment Settings (readable by customers on checkout; writable only by admin)
+    match /platformSettings/{settingId} {
+      allow get: if isValidId(settingId) && (settingId == 'payments' || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(settingId)
+        && isValidPlatformPaymentConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(settingId)
+        && isValidPlatformPaymentConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(settingId);
     }
 
     // Admin registry (read-only from client; managed in console)
