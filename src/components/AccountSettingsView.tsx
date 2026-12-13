@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { deleteField, doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import {
   BadgeCheck,
   BellRing,
+  Camera,
   CheckCircle2,
   Clock,
   ImagePlus,
@@ -12,6 +13,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Trash2,
   UserCheck,
   XCircle,
 } from 'lucide-react';
@@ -25,6 +27,7 @@ import type {
   UserRole,
 } from '../types';
 import { ANGOLA_PROVINCES } from '../utils/format';
+import { uploadImageFile } from '../utils/image';
 import type { AppRoute } from './NavigationDrawer';
 
 interface AccountSettingsViewProps {
@@ -55,9 +58,13 @@ export function AccountSettingsView({
   onNavigate,
 }: AccountSettingsViewProps) {
   // Profile state
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const [displayName, setDisplayName] = useState(profile?.displayName || user?.displayName || '');
   const [role, setRole] = useState<UserRole>(profile?.role || 'buyer');
   const [storeName, setStoreName] = useState(profile?.storeName || '');
+  const [avatarUrl, setAvatarUrl] = useState(profile?.avatarUrl || '');
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [avatarError, setAvatarError] = useState('');
   const [phone, setPhone] = useState(privateInfo?.phone || '');
   const [province, setProvince] = useState(privateInfo?.province || 'Luanda');
   const [address, setAddress] = useState(privateInfo?.address || '');
@@ -94,6 +101,7 @@ export function AccountSettingsView({
     setDisplayName(profile?.displayName || user?.displayName || '');
     setRole(profile?.role || 'buyer');
     setStoreName(profile?.storeName || '');
+    setAvatarUrl(profile?.avatarUrl || '');
   }, [profile, user]);
 
   useEffect(() => {
@@ -144,6 +152,57 @@ export function AccountSettingsView({
     );
   }
 
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setAvatarError('');
+    setProfileNotice('');
+    if (!file.type.startsWith('image/')) {
+      setAvatarError('Seleciona um ficheiro de imagem válido (JPEG, PNG ou WebP).');
+      return;
+    }
+
+    setUploadingAvatar(true);
+    try {
+      const uploadedUrl = (await uploadImageFile(file, 512)).slice(0, 300);
+      setAvatarUrl(uploadedUrl);
+      if (profile) {
+        await updateDoc(doc(db, 'users', user.uid), {
+          avatarUrl: uploadedUrl,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      setProfileNotice('Foto de perfil atualizada com sucesso.');
+      await onRefreshAccount();
+    } catch (err) {
+      setAvatarError(err instanceof Error ? err.message : 'Erro ao enviar foto de perfil.');
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    if (!profile) return;
+    setAvatarError('');
+    setProfileNotice('');
+    setUploadingAvatar(true);
+    try {
+      await updateDoc(doc(db, 'users', user.uid), {
+        avatarUrl: deleteField(),
+        updatedAt: serverTimestamp(),
+      });
+      setAvatarUrl('');
+      setProfileNotice('Foto de perfil removida.');
+      await onRefreshAccount();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) return;
@@ -154,6 +213,7 @@ export function AccountSettingsView({
         displayName: (displayName.trim() || user.displayName || 'Utilizador').slice(0, 80),
         role,
         ...(storeName.trim() ? { storeName: storeName.trim().slice(0, 80) } : {}),
+        ...(avatarUrl ? { avatarUrl: avatarUrl.slice(0, 300) } : {}),
         updatedAt: serverTimestamp(),
       });
 
@@ -584,30 +644,72 @@ export function AccountSettingsView({
   }
 
   // mode === 'profile'
+  const effectiveAvatar = avatarUrl || user.photoURL || '';
+  const initials = (profile?.displayName || user.displayName || 'U')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('');
+
   return (
     <section className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-8">
+      <input
+        ref={avatarInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        onChange={handleAvatarUpload}
+        className="sr-only"
+        id="profile-avatar-upload"
+      />
+
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#D9E2F3] pb-6">
-        <div>
-          <div className="text-xs font-semibold uppercase tracking-wider text-[#0B4FD9]">
-            Conta AngolaMarket
-          </div>
-          <div className="flex flex-wrap items-center gap-2.5 mt-1">
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F1E3D]">
-              {profile?.displayName || user.displayName || 'Meu Perfil'}
-            </h1>
-            {verification?.status === 'verified' && (
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-md">
-                <BadgeCheck className="w-3.5 h-3.5" />
-                Conta Verificada
-              </span>
+        <div className="flex items-center gap-4 min-w-0">
+          <div className="relative shrink-0">
+            {effectiveAvatar ? (
+              <img
+                src={effectiveAvatar}
+                alt={profile?.displayName || 'Foto de perfil'}
+                className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-2 border-[#0B4FD9] bg-white shadow-sm"
+              />
+            ) : (
+              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-[#0B4FD9] text-white flex items-center justify-center font-display text-2xl font-bold border-2 border-[#BFDBFE] shadow-sm">
+                {initials || 'AM'}
+              </div>
             )}
+            <button
+              type="button"
+              onClick={() => avatarInputRef.current?.click()}
+              disabled={uploadingAvatar}
+              aria-label="Alterar foto de perfil"
+              className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-[#0B2252] text-white border-2 border-white flex items-center justify-center hover:bg-[#0B4FD9] transition-colors cursor-pointer shadow-sm"
+            >
+              <Camera className="w-4 h-4" />
+            </button>
           </div>
-          <p className="text-sm text-[#475569] mt-1">
-            {user.email} · Código afiliado:{' '}
-            <span className="font-mono font-semibold text-[#0F1E3D]">
-              {profile?.affiliateCode || '—'}
-            </span>
-          </p>
+
+          <div className="min-w-0">
+            <div className="text-xs font-semibold uppercase tracking-wider text-[#0B4FD9]">
+              Conta AngolaMarket
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 mt-1">
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F1E3D] truncate">
+                {profile?.displayName || user.displayName || 'Meu Perfil'}
+              </h1>
+              {verification?.status === 'verified' && (
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-md">
+                  <BadgeCheck className="w-3.5 h-3.5" />
+                  Conta Verificada
+                </span>
+              )}
+            </div>
+            <p className="text-sm text-[#475569] mt-1 truncate">
+              {user.email} · Código afiliado:{' '}
+              <span className="font-mono font-semibold text-[#0F1E3D]">
+                {profile?.affiliateCode || '—'}
+              </span>
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
@@ -640,6 +742,65 @@ export function AccountSettingsView({
           <h2 className="font-display text-lg font-bold text-[#0F1E3D] pb-2 border-b border-[#EFF4FF]">
             Dados Pessoais & Bancários
           </h2>
+
+          {/* Dedicated Profile Photo Upload Card */}
+          <div className="p-4 rounded-xl bg-[#F5F8FF] border border-[#D9E2F3] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 min-w-0">
+              {effectiveAvatar ? (
+                <img
+                  src={effectiveAvatar}
+                  alt="Pré-visualização da foto de perfil"
+                  className="w-14 h-14 rounded-full object-cover border border-[#BFDBFE] shrink-0 bg-white"
+                />
+              ) : (
+                <div className="w-14 h-14 rounded-full bg-[#0B4FD9] text-white flex items-center justify-center font-display text-lg font-bold shrink-0">
+                  {initials || 'AM'}
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[#0F1E3D]">Foto de Perfil</div>
+                <div className="text-[11px] text-[#475569]">
+                  Formatos JPEG, PNG ou WebP. Visível no teu perfil e menu da conta.
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => avatarInputRef.current?.click()}
+                disabled={uploadingAvatar}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>
+                  {uploadingAvatar
+                    ? 'A enviar...'
+                    : avatarUrl
+                      ? 'Alterar Foto'
+                      : 'Carregar Foto'}
+                </span>
+              </button>
+              {avatarUrl && (
+                <button
+                  type="button"
+                  onClick={handleRemoveAvatar}
+                  disabled={uploadingAvatar}
+                  aria-label="Remover foto de perfil"
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-rose-200 bg-white text-rose-700 text-xs font-semibold hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Remover</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {avatarError && (
+            <div className="text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg p-3">
+              {avatarError}
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">

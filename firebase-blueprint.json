@@ -31,6 +31,10 @@
           "minLength": 2,
           "maxLength": 80
         },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"

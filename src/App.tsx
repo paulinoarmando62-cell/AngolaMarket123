@@ -630,15 +630,24 @@ function AngolaMarketPlatform() {
             <button
               type="button"
               onClick={() => navigateTo('profile')}
-              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-2 whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
                 isAccountActive
                   ? 'border-white text-white font-semibold'
                   : 'border-transparent hover:text-white'
               }`}
             >
-              {authReady && user
-                ? (profile?.displayName || user.displayName || 'Perfil').split(' ')[0]
-                : 'Perfil'}
+              {authReady && user && (profile?.avatarUrl || user.photoURL) && (
+                <img
+                  src={profile?.avatarUrl || user.photoURL || ''}
+                  alt="Foto de perfil"
+                  className="w-6 h-6 rounded-full object-cover border border-white/40 shrink-0"
+                />
+              )}
+              <span>
+                {authReady && user
+                  ? (profile?.displayName || user.displayName || 'Perfil').split(' ')[0]
+                  : 'Perfil'}
+              </span>
             </button>
             {adminAuthorized && (
               <button
@@ -656,6 +665,26 @@ function AngolaMarketPlatform() {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
+            {authReady && user && (
+              <button
+                type="button"
+                onClick={() => navigateTo('profile')}
+                aria-label="Abrir meu perfil"
+                className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border border-white/25 hover:bg-white/15 transition-colors cursor-pointer overflow-hidden shrink-0"
+              >
+                {profile?.avatarUrl || user.photoURL ? (
+                  <img
+                    src={profile?.avatarUrl || user.photoURL || ''}
+                    alt="Foto de perfil"
+                    className="w-7 h-7 rounded-full object-cover"
+                  />
+                ) : (
+                  <span className="text-xs font-bold text-white">
+                    {(profile?.displayName || user.displayName || 'P').slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setCartOpen(true)}

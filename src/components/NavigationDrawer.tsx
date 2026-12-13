@@ -105,9 +105,11 @@ export function NavigationDrawer({
         <div className="px-4 py-3.5 bg-[#0B4FD9] text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <img
-              src={logoUrl}
-              alt="AngolaMarket"
-              className="w-9 h-9 rounded-lg object-cover border border-white/25 shrink-0"
+              src={user ? profile?.avatarUrl || user.photoURL || logoUrl : logoUrl}
+              alt={user ? profile?.displayName || 'Foto de perfil' : 'AngolaMarket'}
+              className={`w-9 h-9 object-cover border border-white/30 shrink-0 ${
+                user && (profile?.avatarUrl || user.photoURL) ? 'rounded-full' : 'rounded-lg'
+              }`}
             />
             <div className="min-w-0">
               <div className="font-display text-base font-bold truncate">Menu AngolaMarket</div>
@@ -315,7 +317,15 @@ export function NavigationDrawer({
             }`}
           >
             <span className="flex items-center gap-3">
-              <UserCircle className="w-4 h-4 text-[#0B4FD9]" aria-hidden="true" />
+              {user && (profile?.avatarUrl || user.photoURL) ? (
+                <img
+                  src={profile?.avatarUrl || user.photoURL || ''}
+                  alt="Perfil"
+                  className="w-5 h-5 rounded-full object-cover border border-[#D9E2F3]"
+                />
+              ) : (
+                <UserCircle className="w-4 h-4 text-[#0B4FD9]" aria-hidden="true" />
+              )}
               <span>Perfil</span>
             </span>
             <ChevronRight className="w-4 h-4 text-[#64748B]" />

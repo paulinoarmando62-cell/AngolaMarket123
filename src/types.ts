@@ -131,6 +131,7 @@ export interface UserProfile {
   role: UserRole;
   affiliateCode: string;
   storeName?: string;
+  avatarUrl?: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
