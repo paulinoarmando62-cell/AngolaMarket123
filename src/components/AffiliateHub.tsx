@@ -5,6 +5,7 @@ import {
   Copy,
   ExternalLink,
   Link2,
+  Lock,
   MousePointerClick,
   Search,
   Trash2,
@@ -62,7 +63,7 @@ export function AffiliateHub({
     return products.filter((p) => {
       if (categoryFilter !== 'todos' && p.category !== categoryFilter) return false;
       if (q) {
-        const hay = `${p.title} ${p.sellerName} ${p.description}`.toLowerCase();
+        const hay = `${p.title} ${p.sellerName} ${p.description} ${p.brand || ''} ${p.model || ''} ${p.subcategory || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -289,6 +290,8 @@ export function AffiliateHub({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {filteredOffers.map((product) => {
                 const commissionAoa = Math.round((product.priceAoa * product.commissionRate) / 100);
+                const isClosed =
+                  product.affiliateMode === 'fechada' && product.sellerId !== user?.uid;
                 return (
                   <article
                     key={product.id}
@@ -304,10 +307,13 @@ export function AffiliateHub({
                       </button>
                       <div className="p-4 space-y-1.5">
                         <div className="flex items-center justify-between gap-2 text-[11px] text-[#475569]">
-                          <span className="font-semibold text-[#0B4FD9]">
+                          <span className="font-semibold text-[#0B4FD9] truncate">
                             {CATEGORY_LABELS[product.category]}
+                            {product.subcategory ? ` › ${product.subcategory}` : ''}
                           </span>
-                          <span>{product.sellerName}</span>
+                          <span className="shrink-0">
+                            {product.affiliateMode === 'fechada' ? 'Fechada' : 'Aberta'}
+                          </span>
                         </div>
                         <h3 className="font-display text-sm font-bold text-[#0F1E3D] line-clamp-2">
                           {product.title}
@@ -335,11 +341,16 @@ export function AffiliateHub({
                       )}
                       <button
                         type="button"
-                        disabled={creatingId === product.id}
+                        disabled={creatingId === product.id || isClosed}
                         onClick={() => handleGenerate(product)}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] transition-colors whitespace-nowrap cursor-pointer min-h-[38px]"
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] disabled:bg-[#E2E8F0] disabled:text-[#475569] disabled:cursor-not-allowed transition-colors whitespace-nowrap cursor-pointer min-h-[38px]"
                       >
-                        {copiedId === product.id ? (
+                        {isClosed ? (
+                          <>
+                            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Afiliação Fechada</span>
+                          </>
+                        ) : copiedId === product.id ? (
                           <>
                             <Check className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>Link Copiado</span>

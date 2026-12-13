@@ -43,6 +43,11 @@ export function ProductCard({ product, onSelect, onQuickAdd }: ProductCardProps)
               {product.title}
             </h3>
           </button>
+          {(product.brand || product.subcategory) && (
+            <div className="text-[11px] text-[#64748B] truncate mt-1">
+              {[product.brand, product.model, product.subcategory].filter(Boolean).join(' · ')}
+            </div>
+          )}
         </div>
 
         <div className="pt-3 border-t border-[#EFF4FF] flex items-end justify-between gap-3">

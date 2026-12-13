@@ -151,6 +151,17 @@ service cloud.firestore {
         && isValidId(sellerIds[0]);
     }
 
+    function isValidVariantsList(variants) {
+      return variants is list
+        && variants.size() <= 10
+        && (
+          variants.size() == 0 || (
+            variants[0] is string && variants[0].size() >= 1 && variants[0].size() <= 60
+            && (variants.size() < 2 || (variants[1] is string && variants[1].size() <= 60))
+          )
+        );
+    }
+
     function isValidProduct(data) {
       return data.keys().hasAll([
           'title', 'description', 'category', 'productType', 'priceAoa',
@@ -158,27 +169,45 @@ service cloud.firestore {
           'status', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'title', 'description', 'category', 'productType', 'priceAoa',
-          'compareAtPriceAoa', 'commissionRate', 'stock', 'sellerId', 'sellerName',
-          'provinceOrigin', 'imageUrl', 'imageUrls', 'svgVariant', 'featured', 'status',
-          'createdAt', 'updatedAt'
+          'title', 'description', 'category', 'subcategory', 'subcategoryArea',
+          'productType', 'priceAoa', 'compareAtPriceAoa', 'commissionRate', 'affiliateMode',
+          'stock', 'sellerId', 'sellerName', 'provinceOrigin', 'originAddress',
+          'brand', 'model', 'variants', 'condition', 'weightKg',
+          'imageUrl', 'imageUrls', 'svgVariant', 'featured', 'status',
+          'clicks', 'createdAt', 'updatedAt'
         ])
         && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
         && data.description is string && data.description.size() >= 10 && data.description.size() <= 1600
-        && data.category in ['eletronicos', 'eletrodomesticos', 'moda', 'beleza', 'casa', 'cursos_digitais']
+        && data.category in [
+          'eletronicos', 'eletrodomesticos', 'moda', 'beleza', 'casa', 'cursos_digitais',
+          'acessorios_veiculos', 'agro', 'alimentos_bebidas', 'animais', 'antiguidades',
+          'bebes_criancas', 'construcao_ferramentas', 'desporto_lazer', 'imoveis',
+          'industria_escritorio', 'jogos_brinquedos', 'livros_papelaria',
+          'saude_bem_estar', 'servicos'
+        ]
+        && (!('subcategory' in data) || (data.subcategory is string && data.subcategory.size() <= 80))
+        && (!('subcategoryArea' in data) || (data.subcategoryArea is string && data.subcategoryArea.size() <= 80))
         && data.productType in ['fisico', 'digital']
         && data.priceAoa is number && data.priceAoa > 0 && data.priceAoa <= 50000000
         && (!('compareAtPriceAoa' in data) || (data.compareAtPriceAoa is number && data.compareAtPriceAoa >= 0 && data.compareAtPriceAoa <= 50000000))
         && data.commissionRate is number && data.commissionRate >= 1 && data.commissionRate <= 60
+        && (!('affiliateMode' in data) || data.affiliateMode in ['aberta', 'fechada'])
         && data.stock is number && data.stock >= 0 && data.stock <= 100000
         && data.sellerId is string && isValidId(data.sellerId)
         && data.sellerName is string && data.sellerName.size() >= 2 && data.sellerName.size() <= 80
         && data.provinceOrigin is string && data.provinceOrigin.size() >= 2 && data.provinceOrigin.size() <= 60
+        && (!('originAddress' in data) || (data.originAddress is string && data.originAddress.size() <= 240))
+        && (!('brand' in data) || (data.brand is string && data.brand.size() <= 60))
+        && (!('model' in data) || (data.model is string && data.model.size() <= 60))
+        && (!('variants' in data) || isValidVariantsList(data.variants))
+        && (!('condition' in data) || data.condition in ['novo', 'seminovo', 'usado', 'recondicionado'])
+        && (!('weightKg' in data) || (data.weightKg is number && data.weightKg >= 0 && data.weightKg <= 50000))
         && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 300))
         && (!('imageUrls' in data) || isValidImageUrlsList(data.imageUrls))
         && (!('svgVariant' in data) || (data.svgVariant is string && data.svgVariant.size() <= 40))
         && (!('featured' in data) || data.featured is bool)
         && data.status in ['active', 'paused']
+        && (!('clicks' in data) || (data.clicks is int && data.clicks >= 0 && data.clicks <= 100000000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -192,7 +221,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'orderCode', 'buyerId', 'sellerIds', 'buyerName', 'buyerPhone', 'province',
           'deliveryAddress', 'paymentMethod', 'paymentReference', 'status',
-          'subtotalAoa', 'shippingAoa', 'discountAoa', 'couponCode', 'totalAoa', 'itemsCount',
+          'subtotalAoa', 'shippingAoa', 'discountAoa', 'couponCode', 'totalAoa',
+          'platformFeeAoa', 'sellerNetAoa', 'walletSettled', 'itemsCount',
           'affiliateCode', 'createdAt', 'updatedAt'
         ])
         && data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 32
@@ -211,6 +241,9 @@ service cloud.firestore {
         && (!('discountAoa' in data) || (data.discountAoa is number && data.discountAoa >= 0 && data.discountAoa <= 50000000))
         && (!('couponCode' in data) || (data.couponCode is string && data.couponCode.size() <= 32))
         && data.totalAoa is number && data.totalAoa >= 0 && data.totalAoa <= 100500000
+        && (!('platformFeeAoa' in data) || (data.platformFeeAoa is number && data.platformFeeAoa >= 0 && data.platformFeeAoa <= 50000000))
+        && (!('sellerNetAoa' in data) || (data.sellerNetAoa is number && data.sellerNetAoa >= 0 && data.sellerNetAoa <= 100000000))
+        && (!('walletSettled' in data) || data.walletSettled is bool)
         && data.itemsCount is number && data.itemsCount >= 1 && data.itemsCount <= 100
         && (!('affiliateCode' in data) || (data.affiliateCode is string && data.affiliateCode.size() <= 32))
         && data.createdAt is timestamp
@@ -265,10 +298,13 @@ service cloud.firestore {
 
     function isValidWallet(data) {
       return data.keys().hasAll(['uid', 'sellerBalanceAoa', 'affiliateBalanceAoa', 'totalWithdrawnAoa', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'sellerBalanceAoa', 'affiliateBalanceAoa', 'totalWithdrawnAoa', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'sellerBalanceAoa', 'affiliateBalanceAoa', 'platformFeesAoa', 'totalWithdrawnAoa', 'updatedAt'
+        ])
         && data.uid is string && isValidId(data.uid)
         && data.sellerBalanceAoa is number && data.sellerBalanceAoa >= 0 && data.sellerBalanceAoa <= 500000000
         && data.affiliateBalanceAoa is number && data.affiliateBalanceAoa >= 0 && data.affiliateBalanceAoa <= 500000000
+        && (!('platformFeesAoa' in data) || (data.platformFeesAoa is number && data.platformFeesAoa >= 0 && data.platformFeesAoa <= 500000000))
         && data.totalWithdrawnAoa is number && data.totalWithdrawnAoa >= 0 && data.totalWithdrawnAoa <= 500000000
         && data.updatedAt is timestamp;
     }
@@ -278,15 +314,19 @@ service cloud.firestore {
           'uid', 'userName', 'amountAoa', 'method', 'destination', 'status', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'uid', 'userName', 'amountAoa', 'method', 'destination', 'status', 'note', 'createdAt', 'updatedAt'
+          'uid', 'userName', 'amountAoa', 'feeAoa', 'netAmountAoa',
+          'method', 'destination', 'status', 'note', 'feeSettled', 'createdAt', 'updatedAt'
         ])
         && data.uid is string && isValidId(data.uid)
         && data.userName is string && data.userName.size() >= 2 && data.userName.size() <= 80
-        && data.amountAoa is number && data.amountAoa >= 5000 && data.amountAoa <= 50000000
+        && data.amountAoa is number && data.amountAoa >= 500 && data.amountAoa <= 50000000
+        && (!('feeAoa' in data) || (data.feeAoa is number && data.feeAoa == 200))
+        && (!('netAmountAoa' in data) || (data.netAmountAoa is number && data.netAmountAoa >= 300 && data.netAmountAoa == data.amountAoa - 200))
         && data.method in ['iban', 'multicaixa_express', 'paypay']
         && data.destination is string && data.destination.size() >= 6 && data.destination.size() <= 80
         && data.status in ['pending', 'approved', 'paid', 'cancelled']
         && (!('note' in data) || (data.note is string && data.note.size() <= 240))
+        && (!('feeSettled' in data) || data.feeSettled is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -303,6 +343,23 @@ service cloud.firestore {
         && data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 80
         && data.rating is int && data.rating >= 1 && data.rating <= 5
         && data.comment is string && data.comment.size() >= 5 && data.comment.size() <= 600
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAbandonedCheckout(data) {
+      return data.keys().hasAll([
+          'buyerId', 'sellerIds', 'itemsCount', 'subtotalAoa', 'productSummary', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'buyerId', 'sellerIds', 'itemsCount', 'subtotalAoa', 'productSummary', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.buyerId is string && isValidId(data.buyerId)
+        && isValidSellerIdsList(data.sellerIds)
+        && data.itemsCount is int && data.itemsCount >= 1 && data.itemsCount <= 100
+        && data.subtotalAoa is number && data.subtotalAoa > 0 && data.subtotalAoa <= 100000000
+        && data.productSummary is string && data.productSummary.size() >= 2 && data.productSummary.size() <= 240
+        && data.status in ['abandoned', 'recovered']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -449,23 +506,33 @@ service cloud.firestore {
         && isValidId(productId)
         && isValidProduct(incoming())
         && incoming().sellerId == request.auth.uid
+        && (!('clicks' in incoming()) || incoming().clicks == 0)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerifiedUser()
         && isValidId(productId)
         && isValidProduct(incoming())
-        && (existing().sellerId == request.auth.uid || isAdmin())
         && incoming().sellerId == existing().sellerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
           isAdmin() ||
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'title', 'description', 'category', 'productType', 'priceAoa',
-            'compareAtPriceAoa', 'commissionRate', 'stock', 'sellerName',
-            'provinceOrigin', 'imageUrl', 'imageUrls', 'svgVariant', 'featured', 'status',
-            'updatedAt'
-          ])
+          (
+            (existing().sellerId == request.auth.uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'category', 'subcategory', 'subcategoryArea',
+              'productType', 'priceAoa', 'compareAtPriceAoa', 'commissionRate', 'affiliateMode',
+              'stock', 'sellerName', 'provinceOrigin', 'originAddress',
+              'brand', 'model', 'variants', 'condition', 'weightKg',
+              'imageUrl', 'imageUrls', 'svgVariant', 'featured', 'status', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['clicks', 'updatedAt'])
+            && incoming().clicks is int
+            && incoming().clicks == (('clicks' in existing() ? existing().clicks : 0) + 1)
+          )
         );
       allow delete: if isVerifiedUser()
         && isValidId(productId)
@@ -527,6 +594,12 @@ service cloud.firestore {
         && isValidOrder(incoming())
         && incoming().buyerId == request.auth.uid
         && incoming().status in ['pending', 'paid']
+        && (!('walletSettled' in incoming()) || incoming().walletSettled == false)
+        && (!('platformFeeAoa' in incoming()) || (
+          incoming().platformFeeAoa * 10 >= incoming().subtotalAoa - 10 &&
+          incoming().platformFeeAoa * 10 <= incoming().subtotalAoa + 10
+        ))
+        && (!('sellerNetAoa' in incoming()) || !('platformFeeAoa' in incoming()) || incoming().sellerNetAoa == incoming().subtotalAoa - incoming().platformFeeAoa)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerifiedUser()
@@ -593,7 +666,11 @@ service cloud.firestore {
         && incoming().earningsAoa == 0
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && exists(/databases/$(database)/documents/products/$(incoming().productId));
+        && exists(/databases/$(database)/documents/products/$(incoming().productId))
+        && (
+          get(/databases/$(database)/documents/products/$(incoming().productId)).data.get('affiliateMode', 'aberta') == 'aberta' ||
+          get(/databases/$(database)/documents/products/$(incoming().productId)).data.sellerId == request.auth.uid
+        );
       allow update: if isVerifiedUser()
         && isValidId(linkId)
         && isValidAffiliateLink(incoming())
@@ -629,6 +706,7 @@ service cloud.firestore {
             isOwner(userId)
             && incoming().sellerBalanceAoa == 0
             && incoming().affiliateBalanceAoa == 0
+            && (!('platformFeesAoa' in incoming()) || incoming().platformFeesAoa == 0)
             && incoming().totalWithdrawnAoa == 0
           )
         );
@@ -650,6 +728,9 @@ service cloud.firestore {
         && isValidWithdrawal(incoming())
         && incoming().uid == request.auth.uid
         && incoming().status == 'pending'
+        && incoming().feeAoa == 200
+        && incoming().netAmountAoa == incoming().amountAoa - 200
+        && (!('feeSettled' in incoming()) || incoming().feeSettled == false)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerifiedUser()
@@ -664,6 +745,43 @@ service cloud.firestore {
             existing().uid == request.auth.uid
             && existing().status == 'pending'
             && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // Abandoned Checkouts (buyer creates when exiting checkout, seller reads for analytics)
+    match /abandonedCheckouts/{checkoutId} {
+      allow get: if isValidId(checkoutId) && isSignedIn() && (
+        existing().buyerId == request.auth.uid ||
+        ('sellerIds' in existing() && request.auth.uid in existing().sellerIds) ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().buyerId == request.auth.uid ||
+        ('sellerIds' in existing() && request.auth.uid in existing().sellerIds) ||
+        isAdmin()
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(checkoutId)
+        && isValidAbandonedCheckout(incoming())
+        && incoming().buyerId == request.auth.uid
+        && incoming().status == 'abandoned'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(checkoutId)
+        && isValidAbandonedCheckout(incoming())
+        && incoming().buyerId == existing().buyerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().buyerId == request.auth.uid
+            && existing().status == 'abandoned'
+            && incoming().status == 'recovered'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
           )
         );

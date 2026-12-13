@@ -6,6 +6,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   limit,
   query,
   serverTimestamp,
@@ -29,6 +30,7 @@ import { WalletView } from './components/WalletView';
 import { HERO_IMAGE_URL } from './data/catalog';
 import { auth, db, googleProvider, handleFirestoreError, isAdminUser, OperationType } from './firebase';
 import type {
+  AbandonedCheckoutRecord,
   AccountVerificationRecord,
   AffiliateLinkRecord,
   CartItem,
@@ -86,6 +88,7 @@ function AngolaMarketPlatform() {
   // Orders, Sales, Addresses, Verification, Coupons, Affiliates & Wallet
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [sellerOrders, setSellerOrders] = useState<OrderRecord[]>([]);
+  const [abandonedCheckouts, setAbandonedCheckouts] = useState<AbandonedCheckoutRecord[]>([]);
   const [addresses, setAddresses] = useState<UserAddress[]>([]);
   const [verification, setVerification] = useState<AccountVerificationRecord | null>(null);
   const [coupons, setCoupons] = useState<CouponRecord[]>([]);
@@ -187,6 +190,7 @@ function AngolaMarketPlatform() {
         sellerSnap,
         ordersSnap,
         sellerOrdersSnap,
+        abandonedSnap,
         addressesSnap,
         verificationSnap,
         couponsSnap,
@@ -198,6 +202,13 @@ function AngolaMarketPlatform() {
         getDocs(query(collection(db, 'orders'), where('buyerId', '==', uid), limit(50))),
         getDocs(
           query(collection(db, 'orders'), where('sellerIds', 'array-contains', uid), limit(50))
+        ),
+        getDocs(
+          query(
+            collection(db, 'abandonedCheckouts'),
+            where('sellerIds', 'array-contains', uid),
+            limit(50)
+          )
         ),
         getDocs(query(collection(db, 'users', uid, 'addresses'), limit(30))),
         getDoc(doc(db, 'verifications', uid)),
@@ -225,6 +236,13 @@ function AngolaMarketPlatform() {
         sellerOrdersSnap.docs.map((d) => ({
           id: d.id,
           ...(d.data() as Omit<OrderRecord, 'id'>),
+        }))
+      );
+
+      setAbandonedCheckouts(
+        abandonedSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<AbandonedCheckoutRecord, 'id'>),
         }))
       );
 
@@ -294,6 +312,7 @@ function AngolaMarketPlatform() {
         setEditingProduct(null);
         setOrders([]);
         setSellerOrders([]);
+        setAbandonedCheckouts([]);
         setAddresses([]);
         setVerification(null);
         setCoupons([]);
@@ -361,6 +380,10 @@ function AngolaMarketPlatform() {
       await handleSignIn();
       return null;
     }
+    if (product.affiliateMode === 'fechada' && product.sellerId !== user.uid) {
+      showToast('Este produto tem afiliação fechada pelo produtor.');
+      return null;
+    }
 
     const linkId = sanitizeId(`${user.uid.slice(0, 12)}_${product.id}`);
     try {
@@ -412,6 +435,27 @@ function AngolaMarketPlatform() {
     }
   };
 
+  const handleOpenProductDetail = useCallback(
+    (product: Product) => {
+      setSelectedProduct(product);
+      if (user && user.emailVerified && product.status === 'active') {
+        setFirestoreProducts((prev) =>
+          prev.map((p) => (p.id === product.id ? { ...p, clicks: (p.clicks || 0) + 1 } : p))
+        );
+        setSellerProducts((prev) =>
+          prev.map((p) => (p.id === product.id ? { ...p, clicks: (p.clicks || 0) + 1 } : p))
+        );
+        void updateDoc(doc(db, 'products', product.id), {
+          clicks: increment(1),
+          updatedAt: serverTimestamp(),
+        }).catch(() => {
+          // Ignore silent click telemetry failures
+        });
+      }
+    },
+    [user]
+  );
+
   const filteredProducts = useMemo(() => {
     const queryLower = searchQuery.trim().toLowerCase();
     const list = firestoreProducts.filter((item) => {
@@ -423,7 +467,7 @@ function AngolaMarketPlatform() {
         return false;
       }
       if (queryLower) {
-        const hay = `${item.title} ${item.description} ${item.sellerName} ${item.provinceOrigin}`.toLowerCase();
+        const hay = `${item.title} ${item.description} ${item.sellerName} ${item.provinceOrigin} ${item.brand || ''} ${item.model || ''} ${item.subcategory || ''} ${item.subcategoryArea || ''}`.toLowerCase();
         if (!hay.includes(queryLower)) return false;
       }
       return true;
@@ -607,8 +651,8 @@ function AngolaMarketPlatform() {
                       </h1>
                       <p className="text-sm sm:text-base text-[#475569] leading-relaxed max-w-xl">
                         Encontra eletrónicos, electrodomésticos, moda e cursos digitais da
-                        AngolaMarket Academy com pagamento seguro por Multicaixa Express, PayPay e
-                        Referência Bancária.
+                        AngolaMarket Academy com pagamento seguro por Multicaixa Express, PayPay,
+                        Referência Bancária e Cash on Delivery.
                       </p>
                       <div className="pt-1 flex flex-wrap items-center gap-3 sm:gap-4">
                         <a
@@ -844,7 +888,7 @@ function AngolaMarketPlatform() {
                     <ProductCard
                       key={product.id}
                       product={product}
-                      onSelect={setSelectedProduct}
+                      onSelect={handleOpenProductDetail}
                       onQuickAdd={(p) => handleAddToCart(p, 1)}
                     />
                   ))}
@@ -908,6 +952,8 @@ function AngolaMarketPlatform() {
             user={user}
             sellerProducts={sellerProducts}
             sellerOrders={sellerOrders}
+            abandonedCheckouts={abandonedCheckouts}
+            affiliateLinks={affiliateLinks}
             wallet={wallet}
             withdrawals={withdrawals}
             addresses={addresses}
@@ -981,6 +1027,7 @@ function AngolaMarketPlatform() {
             mode="list"
             user={user}
             sellerProducts={sellerProducts}
+            addresses={addresses}
             onEditProduct={(product) => {
               setEditingProduct(product);
               setActiveRoute('add-product');
@@ -1003,6 +1050,7 @@ function AngolaMarketPlatform() {
             mode="form"
             user={user}
             sellerProducts={sellerProducts}
+            addresses={addresses}
             editingProduct={editingProduct}
             onCancelEdit={() => setEditingProduct(null)}
             onGoToList={() => {
@@ -1027,7 +1075,7 @@ function AngolaMarketPlatform() {
             onCreateLink={handleCreateAffiliateLink}
             onSimulateClick={handleSimulateClick}
             onDeleteLink={handleDeleteAffiliateLink}
-            onSelectProduct={setSelectedProduct}
+            onSelectProduct={handleOpenProductDetail}
             onOpenSeller={() => {
               setEditingProduct(null);
               navigateTo('add-product');
@@ -1239,6 +1287,11 @@ function AngolaMarketPlatform() {
           setOrders((prev) => [newOrder, ...prev]);
           if (user) {
             loadUserWorkspace(user);
+          }
+        }}
+        onAbandonedCheckout={() => {
+          if (user) {
+            void loadUserWorkspace(user);
           }
         }}
       />

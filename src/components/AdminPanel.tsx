@@ -31,6 +31,7 @@ import type {
   AccountVerificationRecord,
   AffiliateLinkRecord,
   CouponRecord,
+  OrderItemRecord,
   OrderRecord,
   OrderStatus,
   Product,
@@ -45,7 +46,9 @@ import {
   formatAoa,
   ORDER_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
+  PLATFORM_SALE_FEE_RATE,
   sanitizeId,
+  WITHDRAWAL_FEE_AOA,
   WITHDRAWAL_METHOD_LABELS,
   WITHDRAWAL_STATUS_LABELS,
 } from '../utils/format';
@@ -86,6 +89,8 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>([]);
   const [verifications, setVerifications] = useState<AccountVerificationRecord[]>([]);
   const [coupons, setCoupons] = useState<CouponRecord[]>([]);
+  const [adminWallet, setAdminWallet] = useState<WalletRecord | null>(null);
+  const [settlingOrderId, setSettlingOrderId] = useState<string | null>(null);
   const [creditAmounts, setCreditAmounts] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -107,7 +112,7 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
   };
 
   const loadAdminData = useCallback(async () => {
-    if (!authorized) return;
+    if (!authorized || !user) return;
     setLoading(true);
     try {
       const [
@@ -118,6 +123,7 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
         withdrawalsSnap,
         verificationsSnap,
         couponsSnap,
+        adminWalletSnap,
       ] = await Promise.all([
         getDocs(query(collection(db, 'orders'), limit(50))),
         getDocs(query(collection(db, 'products'), limit(50))),
@@ -126,6 +132,7 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
         getDocs(query(collection(db, 'withdrawals'), limit(50))),
         getDocs(query(collection(db, 'verifications'), limit(50))),
         getDocs(query(collection(db, 'coupons'), limit(50))),
+        getDoc(doc(db, 'wallets', user.uid)),
       ]);
 
       setOrders(
@@ -170,12 +177,13 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
           ...(d.data() as Omit<CouponRecord, 'id'>),
         }))
       );
+      setAdminWallet(adminWalletSnap.exists() ? (adminWalletSnap.data() as WalletRecord) : null);
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'admin_dashboard');
     } finally {
       setLoading(false);
     }
-  }, [authorized]);
+  }, [authorized, user]);
 
   useEffect(() => {
     loadAdminData();
@@ -220,6 +228,116 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
     );
   }
 
+  const creditAdminPlatformFees = async (feeAoa: number) => {
+    if (!user || feeAoa <= 0) return;
+    const adminWalletRef = doc(db, 'wallets', user.uid);
+    const snap = await getDoc(adminWalletRef);
+    if (snap.exists()) {
+      const curr = snap.data() as WalletRecord;
+      const nextPlatformFees = (curr.platformFeesAoa || 0) + feeAoa;
+      await updateDoc(adminWalletRef, {
+        platformFeesAoa: nextPlatformFees,
+        updatedAt: serverTimestamp(),
+      });
+      setAdminWallet({ ...curr, platformFeesAoa: nextPlatformFees });
+    } else {
+      const created: WalletRecord = {
+        uid: user.uid,
+        sellerBalanceAoa: 0,
+        affiliateBalanceAoa: 0,
+        platformFeesAoa: feeAoa,
+        totalWithdrawnAoa: 0,
+      };
+      await setDoc(adminWalletRef, {
+        ...created,
+        updatedAt: serverTimestamp(),
+      });
+      setAdminWallet(created);
+    }
+  };
+
+  const handleSettleOrderWallets = async (order: OrderRecord) => {
+    if (order.walletSettled || order.status === 'cancelled') return;
+    setSettlingOrderId(order.id);
+    try {
+      const itemsSnap = await getDocs(query(collection(db, 'orders', order.id, 'items'), limit(50)));
+      const items = itemsSnap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<OrderItemRecord, 'id'>),
+      }));
+
+      const sellerTotals: Record<string, number> = {};
+      items.forEach((item) => {
+        if (item.sellerId) {
+          sellerTotals[item.sellerId] = (sellerTotals[item.sellerId] || 0) + item.lineTotalAoa;
+        }
+      });
+
+      const fallbackSellerId = order.sellerIds?.[0];
+      if (Object.keys(sellerTotals).length === 0 && fallbackSellerId) {
+        sellerTotals[fallbackSellerId] = order.subtotalAoa;
+      }
+
+      let totalAdminFeeAoa = 0;
+      for (const [sellerId, grossAoa] of Object.entries(sellerTotals)) {
+        const adminFee = Math.round(grossAoa * PLATFORM_SALE_FEE_RATE);
+        const sellerNet = Math.max(0, grossAoa - adminFee);
+        totalAdminFeeAoa += adminFee;
+
+        const sellerWalletRef = doc(db, 'wallets', sellerId);
+        const sellerSnap = await getDoc(sellerWalletRef);
+        if (sellerSnap.exists()) {
+          const curr = sellerSnap.data() as WalletRecord;
+          await updateDoc(sellerWalletRef, {
+            sellerBalanceAoa: curr.sellerBalanceAoa + sellerNet,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(sellerWalletRef, {
+            uid: sellerId,
+            sellerBalanceAoa: sellerNet,
+            affiliateBalanceAoa: 0,
+            platformFeesAoa: 0,
+            totalWithdrawnAoa: 0,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      if (totalAdminFeeAoa === 0) {
+        totalAdminFeeAoa = order.platformFeeAoa ?? Math.round(order.subtotalAoa * PLATFORM_SALE_FEE_RATE);
+      }
+
+      await creditAdminPlatformFees(totalAdminFeeAoa);
+      await updateDoc(doc(db, 'orders', order.id), {
+        walletSettled: true,
+        platformFeeAoa: order.platformFeeAoa ?? totalAdminFeeAoa,
+        sellerNetAoa: order.sellerNetAoa ?? Math.max(0, order.subtotalAoa - totalAdminFeeAoa),
+        updatedAt: serverTimestamp(),
+      });
+
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === order.id
+            ? {
+                ...o,
+                walletSettled: true,
+                platformFeeAoa: o.platformFeeAoa ?? totalAdminFeeAoa,
+                sellerNetAoa: o.sellerNetAoa ?? Math.max(0, o.subtotalAoa - totalAdminFeeAoa),
+              }
+            : o
+        )
+      );
+      notify(
+        `Pedido ${order.orderCode} liquidado: 90% creditado ao vendedor e 10% (${formatAoa(totalAdminFeeAoa)}) na conta do administrador.`
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `orders/${order.id}`);
+    } finally {
+      setSettlingOrderId(null);
+    }
+  };
+
   const handleOrderStatusChange = async (order: OrderRecord, nextStatus: OrderStatus) => {
     try {
       await updateDoc(doc(db, 'orders', order.id), {
@@ -229,7 +347,11 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
       setOrders((prev) =>
         prev.map((o) => (o.id === order.id ? { ...o, status: nextStatus } : o))
       );
-      notify(`Pedido ${order.orderCode} atualizado para "${ORDER_STATUS_LABELS[nextStatus].label}".`);
+      if ((nextStatus === 'paid' || nextStatus === 'delivered') && !order.walletSettled) {
+        await handleSettleOrderWallets({ ...order, status: nextStatus });
+      } else {
+        notify(`Pedido ${order.orderCode} atualizado para "${ORDER_STATUS_LABELS[nextStatus].label}".`);
+      }
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `orders/${order.id}`);
     }
@@ -379,8 +501,12 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
     nextStatus: WithdrawalStatus
   ) => {
     try {
+      const feeAoa = w.feeAoa ?? WITHDRAWAL_FEE_AOA;
+      const shouldSettleFee = w.status !== 'paid' && nextStatus === 'paid' && !w.feeSettled;
+
       await updateDoc(doc(db, 'withdrawals', w.id), {
         status: nextStatus,
+        ...(shouldSettleFee ? { feeSettled: true } : {}),
         updatedAt: serverTimestamp(),
       });
 
@@ -394,13 +520,22 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
             updatedAt: serverTimestamp(),
           });
         }
+        if (shouldSettleFee) {
+          await creditAdminPlatformFees(feeAoa);
+        }
       }
 
       setWithdrawals((prev) =>
-        prev.map((item) => (item.id === w.id ? { ...item, status: nextStatus } : item))
+        prev.map((item) =>
+          item.id === w.id
+            ? { ...item, status: nextStatus, feeSettled: shouldSettleFee ? true : item.feeSettled }
+            : item
+        )
       );
       notify(
-        `Saque de ${w.userName} atualizado para "${WITHDRAWAL_STATUS_LABELS[nextStatus].label}".`
+        shouldSettleFee
+          ? `Saque pago! Taxa de ${formatAoa(feeAoa)} creditada na conta do administrador.`
+          : `Saque de ${w.userName} atualizado para "${WITHDRAWAL_STATUS_LABELS[nextStatus].label}".`
       );
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `withdrawals/${w.id}`);
@@ -497,9 +632,17 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
     }
   };
 
-  const grossRevenue = orders
-    .filter((o) => o.status !== 'cancelled')
-    .reduce((sum, o) => sum + o.totalAoa, 0);
+  const validOrdersList = orders.filter((o) => o.status !== 'cancelled');
+  const grossRevenue = validOrdersList.reduce((sum, o) => sum + o.totalAoa, 0);
+  const totalSalesFeesAoa = validOrdersList.reduce(
+    (sum, o) => sum + (o.platformFeeAoa ?? Math.round(o.subtotalAoa * PLATFORM_SALE_FEE_RATE)),
+    0
+  );
+  const totalWithdrawalFeesAoa = withdrawals
+    .filter((w) => w.status !== 'cancelled')
+    .reduce((sum, w) => sum + (w.feeAoa ?? WITHDRAWAL_FEE_AOA), 0);
+  const adminAccountTotalAoa = totalSalesFeesAoa + totalWithdrawalFeesAoa;
+  const adminWalletCreditedAoa = adminWallet?.platformFeesAoa || 0;
   const activeProductsCount = products.filter((p) => p.status === 'active').length;
   const pendingWithdrawalsCount = withdrawals.filter((w) => w.status === 'pending').length;
 
@@ -514,7 +657,8 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
             Painel de Controlo AngolaMarket
           </h1>
           <p className="text-sm text-[#475569] mt-1">
-            Gere encomendas, modera anúncios, verifica contas, publica cupões e aprova saques.
+            Gere encomendas, modera anúncios, verifica contas, publica cupões, aprova saques e
+            acompanha os saldos das taxas na conta do administrador.
           </p>
         </div>
 
@@ -536,36 +680,43 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
         </div>
       )}
 
-      {/* 4-column Admin KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
-        <div className="bg-white border border-[#D9E2F3] rounded-xl p-4 sm:p-5">
-          <div className="text-xs text-[#475569]">Volume de Vendas</div>
-          <div className="font-display text-xl sm:text-2xl font-bold text-[#0F1E3D] mt-1 tabular-nums">
+      {/* Admin Platform Account Balance Banner (10% sales + 200 Kz withdrawal fees) */}
+      <div className="bg-[#0B4FD9] text-white rounded-2xl p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div>
+          <div className="text-xs text-[#BFDBFE] font-semibold">Conta do Administrador (Total)</div>
+          <div className="font-display text-2xl sm:text-3xl font-bold mt-1 tabular-nums">
+            {formatAoa(adminAccountTotalAoa)}
+          </div>
+          <div className="text-[11px] text-white/80 mt-1 tabular-nums">
+            Na carteira admin: {formatAoa(adminWalletCreditedAoa)}
+          </div>
+        </div>
+        <div>
+          <div className="text-xs text-[#BFDBFE]">Comissões de Venda (10%)</div>
+          <div className="font-display text-xl sm:text-2xl font-bold mt-1 tabular-nums">
+            {formatAoa(totalSalesFeesAoa)}
+          </div>
+          <div className="text-[11px] text-white/80 mt-1 tabular-nums">
+            {validOrdersList.length} venda(s) válidas
+          </div>
+        </div>
+        <div>
+          <div className="text-xs text-[#BFDBFE]">Taxas de Saque (200 Kz)</div>
+          <div className="font-display text-xl sm:text-2xl font-bold mt-1 tabular-nums">
+            {formatAoa(totalWithdrawalFeesAoa)}
+          </div>
+          <div className="text-[11px] text-white/80 mt-1 tabular-nums">
+            {withdrawals.filter((w) => w.status !== 'cancelled').length} levantamento(s)
+          </div>
+        </div>
+        <div>
+          <div className="text-xs text-[#BFDBFE]">Volume Bruto & Rede</div>
+          <div className="font-display text-xl sm:text-2xl font-bold mt-1 tabular-nums">
             {formatAoa(grossRevenue)}
           </div>
-          <div className="text-xs text-[#64748B] mt-1 tabular-nums">{orders.length} pedidos</div>
-        </div>
-        <div className="bg-white border border-[#D9E2F3] rounded-xl p-4 sm:p-5">
-          <div className="text-xs text-[#475569]">Produtos no Catálogo</div>
-          <div className="font-display text-xl sm:text-2xl font-bold text-[#0F1E3D] mt-1 tabular-nums">
-            {activeProductsCount} / {products.length}
-          </div>
-          <div className="text-xs text-[#64748B] mt-1">Ativos / Total</div>
-        </div>
-        <div className="bg-white border border-[#D9E2F3] rounded-xl p-4 sm:p-5">
-          <div className="text-xs text-[#475569]">Utilizadores Registados</div>
-          <div className="font-display text-xl sm:text-2xl font-bold text-[#0F1E3D] mt-1 tabular-nums">
-            {users.length}
-          </div>
-          <div className="text-xs text-[#64748B] mt-1">Compradores e lojas</div>
-        </div>
-        <div className="bg-white border border-[#D9E2F3] rounded-xl p-4 sm:p-5">
-          <div className="text-xs text-[#475569]">Saques Pendentes</div>
-          <div className="font-display text-xl sm:text-2xl font-bold text-[#0B4FD9] mt-1 tabular-nums">
-            {pendingWithdrawalsCount}
-          </div>
-          <div className="text-xs text-[#64748B] mt-1 tabular-nums">
-            {withdrawals.length} solicitações no total
+          <div className="text-[11px] text-white/80 mt-1 tabular-nums">
+            {activeProductsCount}/{products.length} produtos · {users.length} contas ·{' '}
+            {pendingWithdrawalsCount} saques pend.
           </div>
         </div>
       </div>
@@ -631,12 +782,51 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
                       <span className="font-mono">{order.paymentReference || '—'}</span>
                       {order.affiliateCode ? ` · Afiliado: ${order.affiliateCode}` : ''}
                     </div>
+                    <div className="text-xs text-[#475569] tabular-nums">
+                      Taxa Admin (10%):{' '}
+                      <strong className="text-[#0B4FD9]">
+                        {formatAoa(
+                          order.platformFeeAoa ?? Math.round(order.subtotalAoa * PLATFORM_SALE_FEE_RATE)
+                        )}
+                      </strong>{' '}
+                      · Lojista (90%):{' '}
+                      <strong>
+                        {formatAoa(
+                          order.sellerNetAoa ??
+                            Math.max(
+                              0,
+                              order.subtotalAoa -
+                                (order.platformFeeAoa ??
+                                  Math.round(order.subtotalAoa * PLATFORM_SALE_FEE_RATE))
+                            )
+                        )}
+                      </strong>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-3 shrink-0">
                     <span className="font-bold text-sm text-[#0F1E3D] tabular-nums">
                       {formatAoa(order.totalAoa)}
                     </span>
+
+                    {order.status !== 'cancelled' && (
+                      <button
+                        type="button"
+                        disabled={Boolean(order.walletSettled) || settlingOrderId === order.id}
+                        onClick={() => handleSettleOrderWallets(order)}
+                        className={`px-3 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                          order.walletSettled
+                            ? 'bg-emerald-50 border border-emerald-200 text-emerald-800 cursor-default'
+                            : 'bg-[#0B4FD9] text-white hover:bg-[#083BA8] cursor-pointer'
+                        }`}
+                      >
+                        {order.walletSettled
+                          ? 'Creditado (90% / 10%)'
+                          : settlingOrderId === order.id
+                            ? 'A liquidar...'
+                            : 'Creditar 90% / 10%'}
+                      </button>
+                    )}
 
                     <select
                       value={order.status}
@@ -888,6 +1078,13 @@ export function AdminPanel({ user, onRequireAuth, onCatalogMutated }: AdminPanel
                     <div className="text-sm font-semibold text-[#0F1E3D]">
                       {w.userName} ·{' '}
                       <span className="text-[#0B4FD9] tabular-nums">{formatAoa(w.amountAoa)}</span>
+                    </div>
+                    <div className="text-xs text-[#475569] tabular-nums">
+                      Taxa Admin: <strong className="text-[#0B4FD9]">{formatAoa(w.feeAoa ?? WITHDRAWAL_FEE_AOA)}</strong>{' '}
+                      · Transferir ao utilizador:{' '}
+                      <strong className="text-[#0F1E3D]">
+                        {formatAoa(w.netAmountAoa ?? Math.max(0, w.amountAoa - WITHDRAWAL_FEE_AOA))}
+                      </strong>
                     </div>
                     <div className="text-xs text-[#475569]">
                       {WITHDRAWAL_METHOD_LABELS[w.method]} ·{' '}

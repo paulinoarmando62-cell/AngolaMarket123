@@ -297,7 +297,36 @@
         },
         "category": {
           "type": "string",
-          "enum": ["eletronicos", "eletrodomesticos", "moda", "beleza", "casa", "cursos_digitais"]
+          "enum": [
+            "eletronicos",
+            "eletrodomesticos",
+            "moda",
+            "beleza",
+            "casa",
+            "cursos_digitais",
+            "acessorios_veiculos",
+            "agro",
+            "alimentos_bebidas",
+            "animais",
+            "antiguidades",
+            "bebes_criancas",
+            "construcao_ferramentas",
+            "desporto_lazer",
+            "imoveis",
+            "industria_escritorio",
+            "jogos_brinquedos",
+            "livros_papelaria",
+            "saude_bem_estar",
+            "servicos"
+          ]
+        },
+        "subcategory": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "subcategoryArea": {
+          "type": "string",
+          "maxLength": 80
         },
         "productType": {
           "type": "string",
@@ -311,6 +340,11 @@
         },
         "commissionRate": {
           "type": "number"
+        },
+        "affiliateMode": {
+          "type": "string",
+          "enum": ["aberta", "fechada"],
+          "description": "Whether any affiliate can promote (aberta) or only producer-approved affiliates (fechada)."
         },
         "stock": {
           "type": "number"
@@ -331,6 +365,31 @@
           "minLength": 2,
           "maxLength": 60
         },
+        "originAddress": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Exact dispatch/pickup address where the product ships from."
+        },
+        "brand": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "variants": {
+          "type": "array",
+          "description": "Up to 10 product variants (color, size, storage, etc.)."
+        },
+        "condition": {
+          "type": "string",
+          "enum": ["novo", "seminovo", "usado", "recondicionado"]
+        },
+        "weightKg": {
+          "type": "number",
+          "description": "Product weight in kilograms."
+        },
         "imageUrl": {
           "type": "string",
           "maxLength": 300
@@ -349,6 +408,10 @@
         "status": {
           "type": "string",
           "enum": ["active", "paused"]
+        },
+        "clicks": {
+          "type": "integer",
+          "description": "Total product detail views/clicks."
         },
         "createdAt": {
           "type": "string",
@@ -443,6 +506,18 @@
         },
         "totalAoa": {
           "type": "number"
+        },
+        "platformFeeAoa": {
+          "type": "number",
+          "description": "10% platform commission deducted from product sale value and credited to admin."
+        },
+        "sellerNetAoa": {
+          "type": "number",
+          "description": "90% net product sale value attributable to sellers."
+        },
+        "walletSettled": {
+          "type": "boolean",
+          "description": "Whether 90% seller net and 10% admin fee were credited to wallets."
         },
         "itemsCount": {
           "type": "number"
@@ -624,6 +699,10 @@
         "affiliateBalanceAoa": {
           "type": "number"
         },
+        "platformFeesAoa": {
+          "type": "number",
+          "description": "Platform fees (10% sales + 200 Kz withdrawal fees) credited to admin account."
+        },
         "totalWithdrawnAoa": {
           "type": "number"
         },
@@ -653,6 +732,14 @@
         "amountAoa": {
           "type": "number"
         },
+        "feeAoa": {
+          "type": "number",
+          "description": "Automatic 200 Kz platform withdrawal fee."
+        },
+        "netAmountAoa": {
+          "type": "number",
+          "description": "Net payout received after deducting the 200 Kz platform fee."
+        },
         "method": {
           "type": "string",
           "enum": ["iban", "multicaixa_express", "paypay"]
@@ -669,6 +756,10 @@
         "note": {
           "type": "string",
           "maxLength": 240
+        },
+        "feeSettled": {
+          "type": "boolean",
+          "description": "Whether the 200 Kz withdrawal fee was credited to the admin wallet."
         },
         "createdAt": {
           "type": "string",
@@ -738,6 +829,56 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AbandonedCheckout": {
+      "title": "AbandonedCheckout",
+      "description": "Checkout started by a buyer and exited before order confirmation.",
+      "type": "object",
+      "properties": {
+        "buyerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sellerIds": {
+          "type": "array",
+          "description": "Up to 20 seller UIDs whose products were in the abandoned checkout."
+        },
+        "itemsCount": {
+          "type": "integer"
+        },
+        "subtotalAoa": {
+          "type": "number"
+        },
+        "productSummary": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 240
+        },
+        "status": {
+          "type": "string",
+          "enum": ["abandoned", "recovered"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "buyerId",
+        "sellerIds",
+        "itemsCount",
+        "subtotalAoa",
+        "productSummary",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -788,6 +929,10 @@
     "/withdrawals/{withdrawalId}": {
       "schema": { "$ref": "#/entities/Withdrawal" },
       "description": "Payout withdrawal requests."
+    },
+    "/abandonedCheckouts/{checkoutId}": {
+      "schema": { "$ref": "#/entities/AbandonedCheckout" },
+      "description": "Abandoned checkout sessions linked to sellers for analytics."
     }
   }
 }

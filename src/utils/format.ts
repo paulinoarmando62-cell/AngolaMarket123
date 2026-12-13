@@ -1,10 +1,16 @@
 import type {
+  AffiliateMode,
   OrderStatus,
   PaymentMethod,
   ProductCategory,
+  ProductCondition,
   WithdrawalMethod,
   WithdrawalStatus,
 } from '../types';
+
+export const PLATFORM_SALE_FEE_RATE = 0.1;
+export const MIN_WITHDRAWAL_AOA = 500;
+export const WITHDRAWAL_FEE_AOA = 200;
 
 export function formatAoa(amount: number): string {
   return (
@@ -23,6 +29,325 @@ export const CATEGORY_LABELS: Record<ProductCategory | 'todos', string> = {
   beleza: 'Beleza & Cuidado',
   casa: 'Casa & Cozinha',
   cursos_digitais: 'AngolaMarket Academy',
+  acessorios_veiculos: 'Acessórios para Veículos',
+  agro: 'Agro & Agricultura',
+  alimentos_bebidas: 'Alimentos e Bebidas',
+  animais: 'Animais & Pet Shop',
+  antiguidades: 'Antiguidades & Coleções',
+  bebes_criancas: 'Bebés & Crianças',
+  construcao_ferramentas: 'Construção & Ferramentas',
+  desporto_lazer: 'Desporto & Lazer',
+  imoveis: 'Imóveis & Alojamento',
+  industria_escritorio: 'Indústria & Escritório',
+  jogos_brinquedos: 'Jogos & Brinquedos',
+  livros_papelaria: 'Livros & Papelaria',
+  saude_bem_estar: 'Saúde & Bem-Estar',
+  servicos: 'Serviços Profissionais',
+};
+
+export interface SubcategoryNode {
+  name: string;
+  areas: string[];
+}
+
+export const PRODUCT_TAXONOMY: Record<ProductCategory, SubcategoryNode[]> = {
+  eletronicos: [
+    {
+      name: 'Telemóveis & Tablets',
+      areas: ['Smartphones', 'Tablets', 'Capas e Películas', 'Carregadores e Powerbanks', 'Auriculares Bluetooth'],
+    },
+    {
+      name: 'Informática & Computadores',
+      areas: ['Portáteis', 'Desktops & All-in-One', 'Monitores', 'Impressoras & Scanners', 'Redes & Routers', 'Armazenamento SSD/HDD'],
+    },
+    {
+      name: 'TV, Áudio & Vídeo',
+      areas: ['Smart TVs', 'Colunas & Soundbars', 'Microfones & Estúdio', 'Projetores', 'Box TV & Streaming'],
+    },
+    {
+      name: 'Fotografia & Drones',
+      areas: ['Câmaras Digitais', 'Drones', 'Tripés & Iluminação', 'Lentes & Acessórios'],
+    },
+  ],
+  eletrodomesticos: [
+    {
+      name: 'Cozinha & Preparação',
+      areas: ['Liquidificadores & Batedeiras', 'Fritadeiras Air Fryer', 'Micro-ondas', 'Fogões & Fornos', 'Cafeteiras & Chaleiras'],
+    },
+    {
+      name: 'Refrigeração & Climatização',
+      areas: ['Frigoríficos & Arcas', 'Ares Condicionados', 'Ventoinhas', 'Dispensadores de Água'],
+    },
+    {
+      name: 'Lavandaria & Limpeza',
+      areas: ['Máquinas de Lavar', 'Ferros de Engomar', 'Aspiradores', 'Máquinas de Costura'],
+    },
+    {
+      name: 'Energia & Proteção',
+      areas: ['Estabilizadores & UPS', 'Painéis Solares & Inversores', 'Geradores Portáteis'],
+    },
+  ],
+  moda: [
+    {
+      name: 'Vestuário Masculino',
+      areas: ['Camisas & T-Shirts', 'Calças & Jeans', 'Fatos & Blazers', 'Casacos & Polos', 'Roupa Desportiva'],
+    },
+    {
+      name: 'Vestuário Feminino',
+      areas: ['Vestidos', 'Blusas & Tops', 'Calças & Saias', 'Conjuntos & Trajes', 'Moda Africana / Samakaka'],
+    },
+    {
+      name: 'Calçado',
+      areas: ['Ténis & Sapatilhas', 'Sapatos Sociais', 'Sandálias & Chinelos', 'Botas'],
+    },
+    {
+      name: 'Malas, Relógios & Acessórios',
+      areas: ['Relógios', 'Óculos de Sol', 'Mochilas & Carteiras', 'Joalharia & Bijuteria', 'Cintos & Bonés'],
+    },
+  ],
+  beleza: [
+    {
+      name: 'Cuidados com o Cabelo',
+      areas: ['Fibras & Tónicos Capilares', 'Secadores & Pranchas', 'Champôs & Máscaras', 'Perucas & Extensões'],
+    },
+    {
+      name: 'Perfumaria',
+      areas: ['Perfumes Masculinos', 'Perfumes Femininos', 'Body Splash & Desodorizantes'],
+    },
+    {
+      name: 'Maquilhagem & Pele',
+      areas: ['Cremes Faciais & Hidratantes', 'Bases & Batons', 'Protetores Solares', 'Kits de Manicure'],
+    },
+    {
+      name: 'Barbearia & Higiene',
+      areas: ['Máquinas de Barbear & Cortar', 'Óleos de Barba', 'Higiene Corporal'],
+    },
+  ],
+  casa: [
+    {
+      name: 'Móveis & Decoração',
+      areas: ['Sofás & Poltronas', 'Mesas & Cadeiras', 'Camas & Colchões', 'Quadros & Espelhos', 'Cortinas & Tapetes'],
+    },
+    {
+      name: 'Cozinha & Mesa',
+      areas: ['Conjuntos de Panelas', 'Talheres & Loiça', 'Organizadores & Potes', 'Garrafas Térmicas'],
+    },
+    {
+      name: 'Cama, Banho & Iluminação',
+      areas: ['Lençóis & Edredões', 'Toalhas de Banho', 'Candeeiros & Fitas LED', 'Organização & Arrumação'],
+    },
+  ],
+  cursos_digitais: [
+    {
+      name: 'Marketing & Negócios Digitais',
+      areas: ['Marketing de Afiliados', 'Vendas pelo WhatsApp & Redes', 'Tráfego Pago (Meta/Google)', 'Gestão de E-commerce'],
+    },
+    {
+      name: 'Tecnologia & Programação',
+      areas: ['Desenvolvimento Web', 'Design Gráfico & UI', 'Excel & Análise de Dados', 'Edição de Vídeo'],
+    },
+    {
+      name: 'Finanças & Empreendedorismo',
+      areas: ['Finanças Pessoais', 'Contabilidade para PMEs', 'Importação & Logística'],
+    },
+    {
+      name: 'E-books & Templates',
+      areas: ['Playbooks em PDF', 'Planilhas Prontas', 'Kits de Artes Editáveis'],
+    },
+  ],
+  acessorios_veiculos: [
+    {
+      name: 'Pneus, Jantes & Travões',
+      areas: ['Pneus Ligeiros & SUV', 'Jantes Especiais', 'Pastilhas & Discos', 'Baterias Automóveis'],
+    },
+    {
+      name: 'Som, Vídeo & Segurança Auto',
+      areas: ['Rádios & Multimédia Android', 'Câmaras de Marcha-Atrás & Dashcams', 'Alarmes & Rastreadores GPS'],
+    },
+    {
+      name: 'Motos & Peças',
+      areas: ['Capacetes & Luvas', 'Peças para Motorizadas', 'Lubrificantes & Aditivos', 'Tapetes & Capas de Banco'],
+    },
+  ],
+  agro: [
+    {
+      name: 'Sementes, Adubos & Proteção',
+      areas: ['Sementes Hortícolas', 'Fertilizantes & Adubos', 'Fitossanitários'],
+    },
+    {
+      name: 'Equipamentos & Rega',
+      areas: ['Sistemas de Gota-a-Gota', 'Motobombas', 'Pulverizadores', 'Ferramentas Agrícolas'],
+    },
+    {
+      name: 'Pecuária & Avicultura',
+      areas: ['Rações & Suplementos', 'Bebedouros & Comedouros', 'Incubadoras'],
+    },
+  ],
+  alimentos_bebidas: [
+    {
+      name: 'Mercearia & Produtos Nacionais',
+      areas: ['Café, Mel & Especiarias', 'Cereais & Farinhas', 'Óleos & Conservas'],
+    },
+    {
+      name: 'Bebidas',
+      areas: ['Águas & Sumos Naturais', 'Vinhos & Espumantes', 'Cafés & Chás'],
+    },
+    {
+      name: 'Pastelaria & Saudáveis',
+      areas: ['Doces & Chocolates', 'Snacks & Frutos Secos', 'Produtos Sem Glúten/Açúcar'],
+    },
+  ],
+  animais: [
+    {
+      name: 'Cães & Gatos',
+      areas: ['Rações Secas & Húmidas', 'Coleiras, Guias & Camas', 'Brinquedos & Higiene Pet'],
+    },
+    {
+      name: 'Aves, Peixes & Pequenos Animais',
+      areas: ['Gaiolas & Viveiros', 'Aquários & Filtros', 'Sementes & Suplementos'],
+    },
+  ],
+  antiguidades: [
+    {
+      name: 'Arte & Artesanato Angolano',
+      areas: ['Esculturas em Madeira', 'Pinturas & Telas', 'Peças Culturais'],
+    },
+    {
+      name: 'Colecionáveis & Vintage',
+      areas: ['Moedas & Notas Antigas', 'Relógios Vintage', 'Discos de Vinil & Rádios'],
+    },
+  ],
+  bebes_criancas: [
+    {
+      name: 'Passeio & Segurança',
+      areas: ['Carrinhos de Bebé', 'Cadeiras Auto', 'Mochilas Canguru', 'Berços Portáteis'],
+    },
+    {
+      name: 'Alimentação & Higiene Infantil',
+      areas: ['Biberões & Esterilizadores', 'Fraldas & Toalhitas', 'Banheiras & Termómetros'],
+    },
+    {
+      name: 'Moda Infantil',
+      areas: ['Roupa Recém-Nascido', 'Conjuntos Menino/Menina', 'Calçado Infantil'],
+    },
+  ],
+  construcao_ferramentas: [
+    {
+      name: 'Ferramentas Elétricas & Manuais',
+      areas: ['Berbequins & Rebarbadoras', 'Malas de Ferramentas', 'Máquinas de Solda', 'Níveis a Laser'],
+    },
+    {
+      name: 'Material de Obra & Acabamentos',
+      areas: ['Tintas & Vernizes', 'Torneiras & Louça Sanitária', 'Fechaduras & Ferragens'],
+    },
+    {
+      name: 'Material Elétrico & Segurança',
+      areas: ['Cabos & Disjuntores', 'Câmaras CCTV', 'Equipamento de Proteção EPI'],
+    },
+  ],
+  desporto_lazer: [
+    {
+      name: 'Fitness & Musculação',
+      areas: ['Halteres & Barras', 'Passadeiras & Bicicletas', 'Tapetes de Yoga & Elásticos'],
+    },
+    {
+      name: 'Futebol, Basquetebol & Lutas',
+      areas: ['Bolas & Chuteiras', 'Camisolas Desportivas', 'Luvas de Boxe & Sacos'],
+    },
+    {
+      name: 'Campismo, Praia & Mobilidade',
+      areas: ['Tendas & Lanternas', 'Bicicletas & Trotinetes', 'Pranchas & Óculos de Natação'],
+    },
+  ],
+  imoveis: [
+    {
+      name: 'Venda & Arrendamento Residencial',
+      areas: ['Apartamentos', 'Vivendas & Moradias', 'Terrenos Urbanos', 'Quartos & Estúdios'],
+    },
+    {
+      name: 'Espaços Comerciais',
+      areas: ['Lojas & Escritórios', 'Armazéns & Galpões'],
+    },
+  ],
+  industria_escritorio: [
+    {
+      name: 'Mobiliário & Equipamento de Escritório',
+      areas: ['Cadeiras Ergonómicas', 'Secretárias', 'Fragmentadoras & Plastificadoras'],
+    },
+    {
+      name: 'Comércio & Restauração',
+      areas: ['Balcões & Vitrinas', 'Impressoras Térmicas & POS', 'Balanças Comerciais', 'Embalagens & Sacos'],
+    },
+  ],
+  jogos_brinquedos: [
+    {
+      name: 'Consolas & Videojogos',
+      areas: ['PlayStation & Xbox', 'Comandos & Headsets Gamer', 'Jogos Físicos & Digitais', 'Cadeiras Gamer'],
+    },
+    {
+      name: 'Brinquedos Educativos & Infantis',
+      areas: ['Jogos de Tabuleiro', 'Bonecos & Blocos de Montar', 'Carrinhos Telecomandados'],
+    },
+  ],
+  livros_papelaria: [
+    {
+      name: 'Livros & Manuais',
+      areas: ['Literatura & Ficção', 'Negócios & Desenvolvimento', 'Livros Escolares & Universitários'],
+    },
+    {
+      name: 'Material Escolar & Escritório',
+      areas: ['Cadernos & Agendas', 'Mochilas Escolares', 'Canetas, Tintas & Calculadoras'],
+    },
+  ],
+  saude_bem_estar: [
+    {
+      name: 'Monitorização & Aparelhos Médicos',
+      areas: ['Medidores de Tensão', 'Termómetros Digitais', 'Oxímetros & Nebulizadores'],
+    },
+    {
+      name: 'Suplementos & Ortopedia',
+      areas: ['Vitaminas & Proteínas', 'Corretores Posturais & Joelheiras', 'Massajadores Elétricos'],
+    },
+  ],
+  servicos: [
+    {
+      name: 'Assistência Técnica & Manutenção',
+      areas: ['Reparação de Telemóveis & PCs', 'Instalação de AC & Canalização', 'Eletricista & Energia Solar'],
+    },
+    {
+      name: 'Serviços Digitais & Criativos',
+      areas: ['Design & Identidade Visual', 'Criação de Websites & Lojas', 'Fotografia & Eventos'],
+    },
+    {
+      name: 'Transporte & Entregas',
+      areas: ['Frete & Mudanças', 'Estafetas em Luanda'],
+    },
+  ],
+};
+
+export const PRODUCT_CONDITION_LABELS: Record<ProductCondition, string> = {
+  novo: 'Novo (Lacrado / Sem uso)',
+  seminovo: 'Seminovo (Como novo)',
+  usado: 'Usado (Em bom estado)',
+  recondicionado: 'Recondicionado / Revisto',
+};
+
+export const AFFILIATE_MODE_LABELS: Record<
+  AffiliateMode,
+  { label: string; badge: string; description: string }
+> = {
+  aberta: {
+    label: 'Afiliação Aberta',
+    badge: 'Aberta a todos',
+    description:
+      'Qualquer afiliado da plataforma pode gerar o link e promover imediatamente este produto.',
+  },
+  fechada: {
+    label: 'Afiliação Fechada',
+    badge: 'Apenas por convite',
+    description:
+      'O produto fica no catálogo, mas apenas tu ou parceiros autorizados podem gerar links de afiliado.',
+  },
 };
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, { name: string; subtitle: string }> = {
@@ -39,8 +364,8 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, { name: string; subtit
     subtitle: 'Entidade 00412 · Válido em qualquer ATM ou Internet Banking',
   },
   entrega: {
-    name: 'Pagamento na Entrega',
-    subtitle: 'TPA móvel ou numerário à receção (Luanda e Benguela)',
+    name: 'Cash on Delivery (Pagamento na Entrega)',
+    subtitle: 'Pagamento em dinheiro ou TPA móvel no ato da entrega em Angola',
   },
 };
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { collection, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { ArrowDownToLine, CheckCircle2, Wallet, XCircle } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, handleFirestoreError, isAdminUser, OperationType } from '../firebase';
 import type {
   AffiliateLinkRecord,
   UserPrivateInfo,
@@ -12,7 +12,9 @@ import type {
 } from '../types';
 import {
   formatAoa,
+  MIN_WITHDRAWAL_AOA,
   sanitizeId,
+  WITHDRAWAL_FEE_AOA,
   WITHDRAWAL_METHOD_LABELS,
   WITHDRAWAL_STATUS_LABELS,
 } from '../utils/format';
@@ -27,8 +29,6 @@ interface WalletViewProps {
   onRefreshWallet: () => Promise<void>;
 }
 
-const MIN_WITHDRAWAL_AOA = 5000;
-
 export function WalletView({
   user,
   privateInfo,
@@ -38,7 +38,7 @@ export function WalletView({
   onRequireAuth,
   onRefreshWallet,
 }: WalletViewProps) {
-  const [amountAoa, setAmountAoa] = useState('10000');
+  const [amountAoa, setAmountAoa] = useState('1000');
   const [method, setMethod] = useState<WithdrawalMethod>('iban');
   const [destination, setDestination] = useState('');
   const [note, setNote] = useState('');
@@ -58,13 +58,16 @@ export function WalletView({
     affiliateLinks.reduce((sum, l) => sum + l.earningsAoa, 0)
   );
   const sellerBalanceTotal = wallet?.sellerBalanceAoa || 0;
-  const grossEarnings = sellerBalanceTotal + affiliateEarningsTotal;
+  const adminPlatformFeesTotal = isAdminUser(user) ? wallet?.platformFeesAoa || 0 : 0;
+  const grossEarnings = sellerBalanceTotal + affiliateEarningsTotal + adminPlatformFeesTotal;
 
   const reservedOrPaidAoa = withdrawals
     .filter((w) => w.status !== 'cancelled')
     .reduce((sum, w) => sum + w.amountAoa, 0);
 
   const availableBalanceAoa = Math.max(0, grossEarnings - reservedOrPaidAoa);
+  const parsedAmountAoa = Math.max(0, Math.round(Number(amountAoa) || 0));
+  const netReceiveAoa = Math.max(0, parsedAmountAoa - WITHDRAWAL_FEE_AOA);
 
   const handleRequestWithdrawal = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,15 +112,19 @@ export function WalletView({
     setSubmitting(true);
     const newRef = doc(collection(db, 'withdrawals'));
     const withdrawalId = sanitizeId(newRef.id);
+    const netAmountAoa = amountNum - WITHDRAWAL_FEE_AOA;
 
     try {
       await setDoc(doc(db, 'withdrawals', withdrawalId), {
         uid: user.uid,
         userName: (user.displayName || 'Utilizador AngolaMarket').slice(0, 80),
         amountAoa: amountNum,
+        feeAoa: WITHDRAWAL_FEE_AOA,
+        netAmountAoa,
         method,
         destination: cleanDestination,
         status: 'pending',
+        feeSettled: false,
         ...(cleanNote ? { note: cleanNote } : {}),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -126,7 +133,7 @@ export function WalletView({
       setNote('');
       setFeedback({
         type: 'ok',
-        text: `Pedido de saque de ${formatAoa(amountNum)} enviado para análise!`,
+        text: `Pedido de saque de ${formatAoa(amountNum)} enviado! Taxa da plataforma: ${formatAoa(WITHDRAWAL_FEE_AOA)} · Valor líquido a receber: ${formatAoa(netAmountAoa)}.`,
       });
       await onRefreshWallet();
     } catch (err) {
@@ -212,12 +219,18 @@ export function WalletView({
           <div className="text-[11px] text-[#64748B] mt-1">AngolaMarket Associados</div>
         </div>
         <div className="bg-white border border-[#D9E2F3] rounded-xl p-5">
-          <div className="text-xs text-[#475569]">Saques Solicitados / Pagos</div>
+          <div className="text-xs text-[#475569]">
+            {isAdminUser(user) ? 'Taxas Plataforma (Admin)' : 'Saques Solicitados / Pagos'}
+          </div>
           <div className="font-display text-2xl font-bold text-[#0F1E3D] mt-1 tabular-nums">
-            {formatAoa(reservedOrPaidAoa)}
+            {isAdminUser(user)
+              ? formatAoa(adminPlatformFeesTotal)
+              : formatAoa(reservedOrPaidAoa)}
           </div>
           <div className="text-[11px] text-[#64748B] mt-1 tabular-nums">
-            {withdrawals.filter((w) => w.status !== 'cancelled').length} pedido(s)
+            {isAdminUser(user)
+              ? '10% vendas + 200 Kz/saque'
+              : `${withdrawals.filter((w) => w.status !== 'cancelled').length} pedido(s)`}
           </div>
         </div>
       </div>
@@ -247,7 +260,9 @@ export function WalletView({
               className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] text-sm tabular-nums focus:outline-none focus:border-[#0B4FD9]"
             />
             <div className="flex items-center justify-between mt-1 text-[11px] text-[#475569]">
-              <span>Mínimo: {formatAoa(MIN_WITHDRAWAL_AOA)}</span>
+              <span>
+                Mínimo: {formatAoa(MIN_WITHDRAWAL_AOA)} · Taxa: {formatAoa(WITHDRAWAL_FEE_AOA)}
+              </span>
               {availableBalanceAoa >= MIN_WITHDRAWAL_AOA && (
                 <button
                   type="button"
@@ -257,6 +272,27 @@ export function WalletView({
                   Usar saldo total
                 </button>
               )}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-[#D9E2F3] bg-[#F5F8FF] p-3.5 space-y-1.5 text-xs">
+            <div className="flex justify-between text-[#475569]">
+              <span>Valor debitado do saldo</span>
+              <span className="font-semibold text-[#0F1E3D] tabular-nums">
+                {formatAoa(parsedAmountAoa)}
+              </span>
+            </div>
+            <div className="flex justify-between text-[#475569]">
+              <span>Taxa da plataforma (automática)</span>
+              <span className="font-semibold text-rose-700 tabular-nums">
+                - {formatAoa(WITHDRAWAL_FEE_AOA)}
+              </span>
+            </div>
+            <div className="flex justify-between pt-1.5 border-t border-[#D9E2F3] font-bold text-[#0F1E3D]">
+              <span>Valor líquido a receber</span>
+              <span className="text-[#0B4FD9] tabular-nums">
+                {parsedAmountAoa >= MIN_WITHDRAWAL_AOA ? formatAoa(netReceiveAoa) : '0 Kz'}
+              </span>
             </div>
           </div>
 
@@ -367,7 +403,7 @@ export function WalletView({
                     className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                   >
                     <div className="space-y-1 min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-bold text-base text-[#0F1E3D] tabular-nums">
                           {formatAoa(w.amountAoa)}
                         </span>
@@ -376,6 +412,12 @@ export function WalletView({
                         >
                           {statusInfo.label}
                         </span>
+                      </div>
+                      <div className="text-xs text-[#475569] tabular-nums">
+                        Taxa plataforma: -{formatAoa(w.feeAoa ?? WITHDRAWAL_FEE_AOA)} ·{' '}
+                        <strong className="text-[#0B4FD9]">
+                          Líquido: {formatAoa(w.netAmountAoa ?? Math.max(0, w.amountAoa - WITHDRAWAL_FEE_AOA))}
+                        </strong>
                       </div>
                       <div className="text-xs text-[#475569]">
                         {WITHDRAWAL_METHOD_LABELS[w.method]} ·{' '}

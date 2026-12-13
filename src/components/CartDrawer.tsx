@@ -15,6 +15,7 @@ import {
   calculateCouponDiscount,
   formatAoa,
   PAYMENT_METHOD_LABELS,
+  PLATFORM_SALE_FEE_RATE,
   sanitizeId,
   STARTER_COUPONS,
   type CouponCandidate,
@@ -35,6 +36,7 @@ interface CartDrawerProps {
   onClearCart: () => void;
   onRequireAuth: () => Promise<void>;
   onOrderCreated: (order: OrderRecord) => void;
+  onAbandonedCheckout?: () => void;
 }
 
 export function CartDrawer({
@@ -51,6 +53,7 @@ export function CartDrawer({
   onClearCart,
   onRequireAuth,
   onOrderCreated,
+  onAbandonedCheckout,
 }: CartDrawerProps) {
   const [step, setStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
   const [buyerName, setBuyerName] = useState(user?.displayName || '');
@@ -65,6 +68,7 @@ export function CartDrawer({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
+  const [abandonedCheckoutId, setAbandonedCheckoutId] = useState<string | null>(null);
 
   const availableCoupons: CouponCandidate[] =
     coupons.length > 0 ? coupons.filter((c) => c.active) : STARTER_COUPONS;
@@ -74,6 +78,8 @@ export function CartDrawer({
   const shippingAoa = !hasPhysical ? 0 : subtotalAoa >= 150000 ? 0 : province === 'Luanda' ? 2500 : 5500;
   const discountAoa = appliedCoupon ? calculateCouponDiscount(appliedCoupon, subtotalAoa) : 0;
   const totalAoa = Math.max(0, subtotalAoa + shippingAoa - discountAoa);
+  const platformFeeAoa = Math.round(subtotalAoa * PLATFORM_SALE_FEE_RATE);
+  const sellerNetAoa = Math.max(0, subtotalAoa - platformFeeAoa);
   const totalCount = items.reduce((sum, item) => sum + item.quantity, 0);
 
   useEffect(() => {
@@ -165,7 +171,7 @@ export function CartDrawer({
           ? `MCX-${cleanPhone.replace(/\D/g, '').slice(-9)}`
           : paymentMethod === 'paypay'
             ? `PAYPAY-${orderCode}`
-            : 'PAGAMENTO NA ENTREGA';
+            : 'CASH ON DELIVERY · PAGAMENTO NA ENTREGA';
 
     const status = paymentMethod === 'multicaixa_express' || paymentMethod === 'paypay' ? 'paid' : 'pending';
     const sellerIds = Array.from(
@@ -189,6 +195,9 @@ export function CartDrawer({
         ? { discountAoa, couponCode: appliedCoupon.code.slice(0, 32) }
         : {}),
       totalAoa,
+      platformFeeAoa,
+      sellerNetAoa,
+      walletSettled: false,
       itemsCount: totalCount,
       ...(cleanRefCode ? { affiliateCode: cleanRefCode } : {}),
       createdAt: serverTimestamp(),
@@ -216,6 +225,13 @@ export function CartDrawer({
         });
       });
 
+      if (abandonedCheckoutId) {
+        batch.update(doc(db, 'abandonedCheckouts', abandonedCheckoutId), {
+          status: 'recovered',
+          updatedAt: serverTimestamp(),
+        });
+      }
+
       await batch.commit();
 
       const localConfirmed: OrderRecord = {
@@ -236,6 +252,9 @@ export function CartDrawer({
           ? { discountAoa, couponCode: appliedCoupon.code.slice(0, 32) }
           : {}),
         totalAoa,
+        platformFeeAoa,
+        sellerNetAoa,
+        walletSettled: false,
         itemsCount: totalCount,
         ...(cleanRefCode ? { affiliateCode: cleanRefCode } : {}),
       };
@@ -246,6 +265,7 @@ export function CartDrawer({
       setAppliedCoupon(null);
       setCouponInput('');
       setCouponMsg('');
+      setAbandonedCheckoutId(null);
       setStep('confirmed');
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `orders/${orderId}`);
@@ -255,6 +275,46 @@ export function CartDrawer({
   };
 
   const resetAndClose = () => {
+    if (
+      step === 'checkout' &&
+      !confirmedOrder &&
+      user &&
+      user.emailVerified &&
+      items.length > 0 &&
+      !abandonedCheckoutId
+    ) {
+      const sellerIds = Array.from(
+        new Set(items.map((i) => sanitizeId(i.product.sellerId)).filter(Boolean))
+      ).slice(0, 20);
+      if (sellerIds.length > 0 && subtotalAoa > 0) {
+        const checkoutRef = doc(collection(db, 'abandonedCheckouts'));
+        const checkoutId = sanitizeId(checkoutRef.id);
+        const summary = items
+          .map((i) => `${i.quantity}x ${i.product.title}`)
+          .join(', ')
+          .slice(0, 240);
+        setAbandonedCheckoutId(checkoutId);
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'abandonedCheckouts', checkoutId), {
+          buyerId: user.uid,
+          sellerIds,
+          itemsCount: totalCount,
+          subtotalAoa,
+          productSummary: summary.length >= 2 ? summary : 'Carrinho abandonado',
+          status: 'abandoned',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        void batch
+          .commit()
+          .then(() => {
+            onAbandonedCheckout?.();
+          })
+          .catch(() => {
+            // Silent fallback if offline or unverified
+          });
+      }
+    }
     setStep('cart');
     setConfirmedOrder(null);
     onClose();

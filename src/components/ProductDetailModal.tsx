@@ -1,8 +1,24 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { Check, Copy, Minus, Plus, ShieldCheck, ShoppingBag, Truck, X } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Lock,
+  MapPin,
+  Minus,
+  Plus,
+  ShieldCheck,
+  ShoppingBag,
+  Truck,
+  X,
+} from 'lucide-react';
 import type { Product, UserProfile } from '../types';
-import { CATEGORY_LABELS, formatAoa } from '../utils/format';
+import {
+  AFFILIATE_MODE_LABELS,
+  CATEGORY_LABELS,
+  formatAoa,
+  PRODUCT_CONDITION_LABELS,
+} from '../utils/format';
 import { ProductMedia } from './ProductMedia';
 import { ProductReviewsSection, StarRatingDisplay } from './ProductReviewsSection';
 
@@ -28,6 +44,7 @@ export function ProductDetailModal({
   onGenerateAffiliateLink,
 }: ProductDetailModalProps) {
   const [quantity, setQuantity] = useState(1);
+  const [selectedVariant, setSelectedVariant] = useState<string>('');
   const [copiedLink, setCopiedLink] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
@@ -39,8 +56,9 @@ export function ProductDetailModal({
   useEffect(() => {
     setActivePhotoIndex(0);
     setQuantity(1);
+    setSelectedVariant(product?.variants?.[0] || '');
     setReviewStats({ average: 0, count: 0 });
-  }, [product?.id]);
+  }, [product?.id, product?.variants]);
 
   const handleStatsChange = useCallback((stats: { average: number; count: number }) => {
     setReviewStats(stats);
@@ -58,8 +76,15 @@ export function ProductDetailModal({
 
   const commissionAoa = Math.round((product.priceAoa * product.commissionRate) / 100);
   const maxQty = product.productType === 'digital' ? 5 : Math.max(1, Math.min(20, product.stock));
+  const isClosedAffiliate =
+    product.affiliateMode === 'fechada' && product.sellerId !== user?.uid;
+  const conditionText = product.condition
+    ? PRODUCT_CONDITION_LABELS[product.condition]
+    : 'Novo (Lacrado / Sem uso)';
+  const affModeInfo = AFFILIATE_MODE_LABELS[product.affiliateMode || 'aberta'];
 
   const handleCopyAffiliate = async () => {
+    if (isClosedAffiliate) return;
     setGenerating(true);
     try {
       const link = await onGenerateAffiliateLink(product);
@@ -81,17 +106,29 @@ export function ProductDetailModal({
       aria-labelledby="pdp-title"
     >
       <div className="bg-white border-0 sm:border border-[#D9E2F3] rounded-none sm:rounded-2xl max-w-4xl w-full h-[100dvh] sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[#D9E2F3] shrink-0 bg-white">
-          <div className="flex items-center gap-2 text-xs font-medium text-[#475569]">
-            <span>{CATEGORY_LABELS[product.category]}</span>
-            <span aria-hidden="true">/</span>
-            <span>{product.productType === 'digital' ? 'Produto Digital' : 'Produto Físico'}</span>
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#D9E2F3] shrink-0 bg-white gap-3">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-[#475569]">
+            <span className="text-[#0B4FD9] font-semibold">
+              {CATEGORY_LABELS[product.category]}
+            </span>
+            {product.subcategory && (
+              <>
+                <span aria-hidden="true">&rsaquo;</span>
+                <span>{product.subcategory}</span>
+              </>
+            )}
+            {product.subcategoryArea && (
+              <>
+                <span aria-hidden="true">&rsaquo;</span>
+                <span>{product.subcategoryArea}</span>
+              </>
+            )}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Fechar detalhes do produto"
-            className="p-2 rounded-lg text-[#475569] hover:text-[#0F1E3D] hover:bg-[#EFF4FF] transition-colors cursor-pointer"
+            className="p-2 rounded-lg text-[#475569] hover:text-[#0F1E3D] hover:bg-[#EFF4FF] transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -170,7 +207,75 @@ export function ProductDetailModal({
 
                 <p className="mt-4 text-sm text-[#475569] leading-relaxed">{product.description}</p>
 
-                <div className="mt-5 pt-5 border-t border-[#D9E2F3] space-y-2.5 text-xs text-[#334155]">
+                {/* Variantes */}
+                {product.variants && product.variants.length > 0 && (
+                  <div className="mt-4 space-y-1.5">
+                    <div className="text-xs font-semibold text-[#0F1E3D]">
+                      Variantes disponíveis:
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {product.variants.map((variant) => (
+                        <button
+                          key={variant}
+                          type="button"
+                          onClick={() => setSelectedVariant(variant)}
+                          className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                            selectedVariant === variant
+                              ? 'border-[#0B4FD9] bg-[#EFF4FF] text-[#0B4FD9]'
+                              : 'border-[#D9E2F3] bg-white text-[#334155] hover:border-[#93C5FD]'
+                          }`}
+                        >
+                          {variant}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Especificações do Produto */}
+                <div className="mt-5 grid grid-cols-2 gap-2.5 rounded-xl border border-[#D9E2F3] bg-[#F5F8FF] p-3.5 text-xs">
+                  {product.brand && (
+                    <div>
+                      <span className="text-[#64748B]">Marca: </span>
+                      <strong className="text-[#0F1E3D]">{product.brand}</strong>
+                    </div>
+                  )}
+                  {product.model && (
+                    <div>
+                      <span className="text-[#64748B]">Modelo: </span>
+                      <strong className="text-[#0F1E3D]">{product.model}</strong>
+                    </div>
+                  )}
+                  <div>
+                    <span className="text-[#64748B]">Estado: </span>
+                    <strong className="text-[#0F1E3D]">{conditionText}</strong>
+                  </div>
+                  {product.productType === 'fisico' && (
+                    <div>
+                      <span className="text-[#64748B]">Peso: </span>
+                      <strong className="text-[#0F1E3D] tabular-nums">
+                        {typeof product.weightKg === 'number' ? `${product.weightKg} kg` : 'N/D'}
+                      </strong>
+                    </div>
+                  )}
+                  <div className="col-span-2">
+                    <span className="text-[#64748B]">Afiliação: </span>
+                    <strong className="text-[#0B4FD9]">{affModeInfo.label}</strong>
+                  </div>
+                  {product.originAddress && (
+                    <div className="col-span-2 flex items-start gap-1.5 pt-1 border-t border-[#D9E2F3]">
+                      <MapPin className="w-3.5 h-3.5 text-[#0B4FD9] shrink-0 mt-0.5" />
+                      <span>
+                        <span className="text-[#64748B]">Origem de saída: </span>
+                        <strong className="text-[#0F1E3D]">
+                          {product.provinceOrigin} — {product.originAddress}
+                        </strong>
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-4 pt-4 border-t border-[#D9E2F3] space-y-2.5 text-xs text-[#334155]">
                   <div className="flex items-center gap-2.5">
                     <Truck className="w-4 h-4 text-[#0B4FD9] shrink-0" aria-hidden="true" />
                     <span>
@@ -182,7 +287,8 @@ export function ProductDetailModal({
                   <div className="flex items-center gap-2.5">
                     <ShieldCheck className="w-4 h-4 text-[#0B4FD9] shrink-0" aria-hidden="true" />
                     <span>
-                      Multicaixa Express, PayPay, Referência Bancária ou Pagamento na Entrega
+                      Multicaixa Express, PayPay, Referência Bancária ou Cash on Delivery
+                      (Pagamento na Entrega)
                     </span>
                   </div>
                 </div>
@@ -226,17 +332,31 @@ export function ProductDetailModal({
 
                 <div className="flex items-center justify-between gap-3 pt-2">
                   <span className="text-xs text-[#475569] tabular-nums">
-                    AngolaMarket Associados: ganha{' '}
-                    <strong className="text-[#0F1E3D]">{product.commissionRate}%</strong> (
-                    {formatAoa(commissionAoa)}/venda)
+                    {isClosedAffiliate ? (
+                      <span className="inline-flex items-center gap-1 text-[#475569]">
+                        <Lock className="w-3.5 h-3.5 text-[#0B2252]" />
+                        <span>Afiliação fechada pelo produtor</span>
+                      </span>
+                    ) : (
+                      <>
+                        AngolaMarket Associados: ganha{' '}
+                        <strong className="text-[#0F1E3D]">{product.commissionRate}%</strong> (
+                        {formatAoa(commissionAoa)}/venda)
+                      </>
+                    )}
                   </span>
                   <button
                     type="button"
                     onClick={handleCopyAffiliate}
-                    disabled={generating}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#D9E2F3] bg-white text-xs font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] transition-colors whitespace-nowrap cursor-pointer min-h-[38px]"
+                    disabled={generating || isClosedAffiliate}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#D9E2F3] bg-white text-xs font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap cursor-pointer min-h-[38px]"
                   >
-                    {copiedLink ? (
+                    {isClosedAffiliate ? (
+                      <>
+                        <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Afiliação Fechada</span>
+                      </>
+                    ) : copiedLink ? (
                       <>
                         <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
                         <span>Link Copiado</span>

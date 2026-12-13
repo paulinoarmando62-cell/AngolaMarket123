@@ -6,9 +6,27 @@ export type ProductCategory =
   | 'moda'
   | 'beleza'
   | 'casa'
-  | 'cursos_digitais';
+  | 'cursos_digitais'
+  | 'acessorios_veiculos'
+  | 'agro'
+  | 'alimentos_bebidas'
+  | 'animais'
+  | 'antiguidades'
+  | 'bebes_criancas'
+  | 'construcao_ferramentas'
+  | 'desporto_lazer'
+  | 'imoveis'
+  | 'industria_escritorio'
+  | 'jogos_brinquedos'
+  | 'livros_papelaria'
+  | 'saude_bem_estar'
+  | 'servicos';
 
 export type ProductType = 'fisico' | 'digital';
+
+export type ProductCondition = 'novo' | 'seminovo' | 'usado' | 'recondicionado';
+
+export type AffiliateMode = 'aberta' | 'fechada';
 
 export type PaymentMethod =
   | 'multicaixa_express'
@@ -42,6 +60,12 @@ export const VALIDATION_LIMITS = {
   sellerNameMax: 80,
   provinceMax: 60,
   addressMax: 240,
+  originAddressMax: 240,
+  brandMax: 60,
+  modelMax: 60,
+  variantMax: 60,
+  maxVariants: 10,
+  weightMaxKg: 10000,
   phoneMin: 6,
   phoneMax: 30,
   ibanMax: 40,
@@ -56,7 +80,10 @@ export interface Product {
   title: string;
   description: string;
   category: ProductCategory;
+  subcategory?: string;
+  subcategoryArea?: string;
   productType: ProductType;
+  affiliateMode?: AffiliateMode;
   priceAoa: number;
   compareAtPriceAoa?: number;
   commissionRate: number;
@@ -64,11 +91,18 @@ export interface Product {
   sellerId: string;
   sellerName: string;
   provinceOrigin: string;
+  originAddress?: string;
+  brand?: string;
+  model?: string;
+  variants?: string[];
+  condition?: ProductCondition;
+  weightKg?: number;
   imageUrl?: string;
   imageUrls?: string[];
   svgVariant?: string;
   featured?: boolean;
   status: 'active' | 'paused';
+  clicks?: number;
   isBundled?: boolean;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
@@ -173,6 +207,9 @@ export interface OrderRecord {
   discountAoa?: number;
   couponCode?: string;
   totalAoa: number;
+  platformFeeAoa?: number;
+  sellerNetAoa?: number;
+  walletSettled?: boolean;
   itemsCount: number;
   affiliateCode?: string;
   createdAt?: Timestamp;
@@ -215,6 +252,7 @@ export interface WalletRecord {
   uid: string;
   sellerBalanceAoa: number;
   affiliateBalanceAoa: number;
+  platformFeesAoa?: number;
   totalWithdrawnAoa: number;
   updatedAt?: Timestamp;
 }
@@ -224,10 +262,25 @@ export interface WithdrawalRecord {
   uid: string;
   userName: string;
   amountAoa: number;
+  feeAoa?: number;
+  netAmountAoa?: number;
   method: WithdrawalMethod;
   destination: string;
   status: WithdrawalStatus;
   note?: string;
+  feeSettled?: boolean;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface AbandonedCheckoutRecord {
+  id: string;
+  buyerId: string;
+  sellerIds: string[];
+  itemsCount: number;
+  subtotalAoa: number;
+  productSummary: string;
+  status: 'abandoned' | 'recovered';
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
