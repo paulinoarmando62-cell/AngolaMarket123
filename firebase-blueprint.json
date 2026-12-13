@@ -915,6 +915,37 @@
         }
       },
       "required": ["iban", "multicaixaExpressNumber", "referenceEntity", "referenceCode", "updatedAt"]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Compressed image asset stored persistently for product galleries, profile avatars, and verification documents.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public", "private"]
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/jpeg", "image/png", "image/webp"]
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 30,
+          "maxLength": 450000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "visibility", "mimeType", "dataUrl", "createdAt"]
     }
   },
   "firestore": {
@@ -973,6 +1004,10 @@
     "/platformSettings/{settingId}": {
       "schema": { "$ref": "#/entities/PlatformPaymentConfig" },
       "description": "Platform configuration settings managed by the administrator (such as payment coordinates)."
+    },
+    "/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Persistent image assets referenced via media://{mediaId} across profiles, products, and KYC documents."
     }
   }
 }

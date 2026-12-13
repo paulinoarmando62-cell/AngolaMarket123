@@ -27,8 +27,9 @@ import type {
   UserRole,
 } from '../types';
 import { ANGOLA_PROVINCES } from '../utils/format';
-import { isSupportedImageFile, uploadImageFile } from '../utils/image';
+import { formatUploadError, isSupportedImageFile, uploadImageFile } from '../utils/image';
 import type { AppRoute } from './NavigationDrawer';
+import { ResolvedImage } from './ResolvedImage';
 
 interface AccountSettingsViewProps {
   mode: 'profile' | 'verify' | 'promotions';
@@ -166,7 +167,9 @@ export function AccountSettingsView({
 
     setUploadingAvatar(true);
     try {
-      const uploadedUrl = (await uploadImageFile(file, 512)).slice(0, 300);
+      const uploadedUrl = (
+        await uploadImageFile(file, { maxDim: 512, visibility: 'public' })
+      ).slice(0, 300);
       setAvatarUrl(uploadedUrl);
       if (profile) {
         await updateDoc(doc(db, 'users', user.uid), {
@@ -177,7 +180,7 @@ export function AccountSettingsView({
       setProfileNotice('Foto de perfil atualizada com sucesso.');
       await onRefreshAccount();
     } catch (err) {
-      setAvatarError(err instanceof Error ? err.message : 'Erro ao enviar foto de perfil.');
+      setAvatarError(formatUploadError(err, 'Erro ao enviar foto de perfil.'));
     } finally {
       setUploadingAvatar(false);
     }
@@ -251,12 +254,12 @@ export function AccountSettingsView({
     }
     setUploadingDoc(true);
     try {
-      const url = await uploadImageFile(file, 1000);
+      const url = await uploadImageFile(file, { maxDim: 960, visibility: 'private' });
       setDocPhotoUrl(url);
     } catch (err) {
       setVerifyFeedback({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Erro ao enviar imagem.',
+        text: formatUploadError(err, 'Erro ao enviar imagem do documento.'),
       });
     } finally {
       setUploadingDoc(false);
@@ -482,7 +485,7 @@ export function AccountSettingsView({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
+                accept="image/*"
                 onChange={handleUploadVerificationDoc}
                 className="sr-only"
                 id="verify-doc-upload"
@@ -500,6 +503,18 @@ export function AccountSettingsView({
                       : 'Anexar foto do BI / Comprovativo'}
                 </span>
               </label>
+              {docPhotoUrl && (
+                <div className="mt-2.5 flex items-center gap-3 p-2.5 rounded-lg border border-[#D9E2F3] bg-[#F5F8FF]">
+                  <ResolvedImage
+                    src={docPhotoUrl}
+                    alt="Pré-visualização do documento"
+                    className="w-16 h-12 rounded-md object-cover border border-[#D9E2F3] bg-white shrink-0"
+                  />
+                  <span className="text-[11px] text-emerald-800 font-medium">
+                    Imagem do documento carregada e pronta a submeter.
+                  </span>
+                </div>
+              )}
             </div>
           )}
 
@@ -650,7 +665,7 @@ export function AccountSettingsView({
       <input
         ref={avatarInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp"
+        accept="image/*"
         onChange={handleAvatarUpload}
         className="sr-only"
         id="profile-avatar-upload"
@@ -660,8 +675,9 @@ export function AccountSettingsView({
         <div className="flex items-center gap-4 min-w-0">
           <div className="relative shrink-0">
             {effectiveAvatar ? (
-              <img
+              <ResolvedImage
                 src={effectiveAvatar}
+                fallbackSrc={user.photoURL || ''}
                 alt={profile?.displayName || 'Foto de perfil'}
                 className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-2 border-[#0B4FD9] bg-white shadow-sm"
               />
@@ -740,8 +756,9 @@ export function AccountSettingsView({
           <div className="p-4 rounded-xl bg-[#F5F8FF] border border-[#D9E2F3] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0">
               {effectiveAvatar ? (
-                <img
+                <ResolvedImage
                   src={effectiveAvatar}
+                  fallbackSrc={user.photoURL || ''}
                   alt="Pré-visualização da foto de perfil"
                   className="w-14 h-14 rounded-full object-cover border border-[#BFDBFE] shrink-0 bg-white"
                 />

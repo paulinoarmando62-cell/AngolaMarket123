@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BookOpen, Coffee, Package, Sparkles } from 'lucide-react';
 import type { Product } from '../types';
+import { useResolvedImageUrl } from '../utils/image';
 
 interface ProductMediaProps {
   product: Product;
@@ -11,12 +12,21 @@ interface ProductMediaProps {
 export function ProductMedia({ product, overrideUrl, className = '' }: ProductMediaProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const displayUrl = overrideUrl || product.imageUrls?.[0] || product.imageUrl;
+  const { resolvedSrc, isLoading } = useResolvedImageUrl(displayUrl);
 
-  if (displayUrl && !imgFailed) {
+  useEffect(() => {
+    setImgFailed(false);
+  }, [resolvedSrc, displayUrl]);
+
+  if (isLoading && !resolvedSrc) {
+    return <div className={`relative overflow-hidden bg-[#EBF1FC] animate-pulse ${className}`} />;
+  }
+
+  if (resolvedSrc && !imgFailed) {
     return (
       <div className={`relative overflow-hidden bg-[#EBF1FC] ${className}`}>
         <img
-          src={displayUrl}
+          src={resolvedSrc}
           alt={product.title}
           referrerPolicy="no-referrer"
           loading="lazy"

@@ -21,6 +21,7 @@ import {
 } from '../utils/format';
 import { ProductMedia } from './ProductMedia';
 import { ProductReviewsSection, StarRatingDisplay } from './ProductReviewsSection';
+import { ResolvedImage } from './ResolvedImage';
 
 interface ProductDetailModalProps {
   product: Product | null;
@@ -156,10 +157,9 @@ export function ProductDetailModal({
                           : 'border-transparent hover:border-[#93C5FD]'
                       }`}
                     >
-                      <img
+                      <ResolvedImage
                         src={url}
                         alt={`${product.title} — foto ${idx + 1}`}
-                        referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
                     </button>

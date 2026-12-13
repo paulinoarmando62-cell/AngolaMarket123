@@ -25,6 +25,7 @@ import { NavigationDrawer, type AppRoute } from './components/NavigationDrawer';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { PurchasesAndCouponsView } from './components/PurchasesAndCouponsView';
+import { ResolvedImage } from './components/ResolvedImage';
 import { SalesWorkspace } from './components/SalesWorkspace';
 import { SellerStudio } from './components/SellerStudio';
 import { WalletView } from './components/WalletView';
@@ -637,8 +638,9 @@ function AngolaMarketPlatform() {
               }`}
             >
               {authReady && user && (profile?.avatarUrl || user.photoURL) && (
-                <img
+                <ResolvedImage
                   src={profile?.avatarUrl || user.photoURL || ''}
+                  fallbackSrc={user.photoURL || ''}
                   alt="Foto de perfil"
                   className="w-6 h-6 rounded-full object-cover border border-white/40 shrink-0"
                 />
@@ -673,8 +675,9 @@ function AngolaMarketPlatform() {
                 className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border border-white/25 hover:bg-white/15 transition-colors cursor-pointer overflow-hidden shrink-0"
               >
                 {profile?.avatarUrl || user.photoURL ? (
-                  <img
+                  <ResolvedImage
                     src={profile?.avatarUrl || user.photoURL || ''}
+                    fallbackSrc={user.photoURL || ''}
                     alt="Foto de perfil"
                     className="w-7 h-7 rounded-full object-cover"
                   />

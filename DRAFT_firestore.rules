@@ -380,6 +380,19 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidMediaAsset(data) {
+      return data.keys().hasAll(['ownerId', 'visibility', 'mimeType', 'dataUrl', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'visibility', 'mimeType', 'dataUrl', 'createdAt'])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.visibility in ['public', 'private']
+        && data.mimeType in ['image/jpeg', 'image/png', 'image/webp']
+        && data.dataUrl is string
+        && data.dataUrl.size() >= 30
+        && data.dataUrl.size() <= 450000
+        && data.dataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        && data.createdAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // Health check document (read-only public probe)
@@ -817,6 +830,25 @@ service cloud.firestore {
         && isValidPlatformPaymentConfig(incoming())
         && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // Persistent Uploaded Media Assets (public storefront photos or private KYC docs)
+    match /media/{mediaId} {
+      allow get: if isValidId(mediaId) && (
+        existing().visibility == 'public' ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(mediaId)
+        && isValidMediaAsset(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser()
+        && isValidId(mediaId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // Admin registry (read-only from client; managed in console)

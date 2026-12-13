@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import type { UserProfile } from '../types';
+import { ResolvedImage } from './ResolvedImage';
 
 export type AppRoute =
   | 'catalog'
@@ -104,8 +105,9 @@ export function NavigationDrawer({
         {/* Top Drawer Header */}
         <div className="px-4 py-3.5 bg-[#0B4FD9] text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <img
+            <ResolvedImage
               src={user ? profile?.avatarUrl || user.photoURL || logoUrl : logoUrl}
+              fallbackSrc={user?.photoURL || logoUrl}
               alt={user ? profile?.displayName || 'Foto de perfil' : 'AngolaMarket'}
               className={`w-9 h-9 object-cover border border-white/30 shrink-0 ${
                 user && (profile?.avatarUrl || user.photoURL) ? 'rounded-full' : 'rounded-lg'
@@ -318,8 +320,9 @@ export function NavigationDrawer({
           >
             <span className="flex items-center gap-3">
               {user && (profile?.avatarUrl || user.photoURL) ? (
-                <img
+                <ResolvedImage
                   src={profile?.avatarUrl || user.photoURL || ''}
+                  fallbackSrc={user.photoURL || ''}
                   alt="Perfil"
                   className="w-5 h-5 rounded-full object-cover border border-[#D9E2F3]"
                 />

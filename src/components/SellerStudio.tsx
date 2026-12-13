@@ -39,8 +39,9 @@ import {
   PRODUCT_TAXONOMY,
   sanitizeId,
 } from '../utils/format';
-import { isSupportedImageFile, uploadImageFile } from '../utils/image';
+import { formatUploadError, isSupportedImageFile, uploadImageFile } from '../utils/image';
 import { ProductMedia } from './ProductMedia';
+import { ResolvedImage } from './ResolvedImage';
 
 interface SellerStudioProps {
   mode?: 'list' | 'form' | 'both';
@@ -324,7 +325,7 @@ export function SellerStudio({
     try {
       const uploadedUrls: string[] = [];
       for (const file of filesToUpload) {
-        const url = await uploadImageFile(file, 1000);
+        const url = await uploadImageFile(file, { maxDim: 960, visibility: 'public' });
         uploadedUrls.push(url);
       }
 
@@ -332,7 +333,7 @@ export function SellerStudio({
     } catch (err) {
       setFeedback({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Erro ao carregar as imagens.',
+        text: formatUploadError(err, 'Erro ao carregar as imagens.'),
       });
     } finally {
       setUploadingImage(false);
@@ -634,7 +635,7 @@ export function SellerStudio({
             ref={fileInputRef}
             type="file"
             multiple
-            accept="image/jpeg,image/png,image/webp"
+            accept="image/*"
             onChange={handleImageFilesChange}
             className="sr-only"
             id="seller-product-image-upload"
@@ -647,10 +648,9 @@ export function SellerStudio({
                   key={`${url}-${idx}`}
                   className="relative aspect-[4/3] rounded-lg overflow-hidden bg-[#F5F8FF] border border-[#D9E2F3]"
                 >
-                  <img
+                  <ResolvedImage
                     src={url}
                     alt={`Foto ${idx + 1}`}
-                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
                   <button
