@@ -12,7 +12,7 @@ if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
 
-function detectImageExtension(buf: Buffer): '.jpg' | '.png' | '.webp' | null {
+function detectImageExtension(buf: Buffer): '.jpg' | '.png' | '.webp' | '.gif' | null {
   if (buf.length < 12) return null;
   // JPEG: FF D8 FF
   if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
@@ -38,7 +38,30 @@ function detectImageExtension(buf: Buffer): '.jpg' | '.png' | '.webp' | null {
   ) {
     return '.webp';
   }
+  // GIF: "GIF87a" or "GIF89a"
+  const header6 = buf.subarray(0, 6).toString('ascii');
+  if (header6 === 'GIF87a' || header6 === 'GIF89a') {
+    return '.gif';
+  }
   return null;
+}
+
+function extractBufferFromJsonBody(body: unknown): Buffer | null {
+  if (!body || typeof body !== 'object') return null;
+  const record = body as { dataUrl?: unknown; base64?: unknown };
+  const raw =
+    typeof record.dataUrl === 'string'
+      ? record.dataUrl
+      : typeof record.base64 === 'string'
+        ? record.base64
+        : '';
+  if (!raw) return null;
+  const commaIndex = raw.indexOf(',');
+  const base64Payload = raw.startsWith('data:') && commaIndex !== -1 ? raw.slice(commaIndex + 1) : raw;
+  const cleaned = base64Payload.trim();
+  if (!cleaned) return null;
+  const buf = Buffer.from(cleaned, 'base64');
+  return buf.length > 0 ? buf : null;
 }
 
 async function startServer() {
@@ -47,39 +70,64 @@ async function startServer() {
 
   app.post(
     '/api/upload',
-    express.raw({
-      type: ['image/jpeg', 'image/png', 'image/webp'],
-      limit: '2mb',
-    }),
-    (req, res) => {
-      const body = req.body;
-      if (!Buffer.isBuffer(body) || body.length === 0) {
+    express.json({ limit: '15mb' }),
+    (req: express.Request, res: express.Response, next: express.NextFunction) => {
+      if (req.is('application/json')) {
+        next();
+        return;
+      }
+      express.raw({
+        type: '*/*',
+        limit: '15mb',
+      })(req, res, next);
+    },
+    (req: express.Request, res: express.Response) => {
+      const buffer = Buffer.isBuffer(req.body) ? req.body : extractBufferFromJsonBody(req.body);
+      if (!buffer || buffer.length === 0) {
         res.status(400).json({ error: 'Ficheiro de imagem inválido ou vazio.' });
         return;
       }
 
-      const ext = detectImageExtension(body);
+      const ext = detectImageExtension(buffer);
       if (!ext) {
-        res.status(400).json({ error: 'Formato não suportado. Usa JPEG, PNG ou WebP.' });
+        res.status(400).json({ error: 'Formato não suportado. Usa JPEG, PNG, WebP ou GIF.' });
         return;
+      }
+
+      if (!fs.existsSync(UPLOADS_DIR)) {
+        fs.mkdirSync(UPLOADS_DIR, { recursive: true });
       }
 
       const filename = `${crypto.randomUUID()}${ext}`;
       const targetPath = path.join(UPLOADS_DIR, filename);
 
-      fs.writeFile(targetPath, body, (err) => {
+      fs.writeFile(targetPath, buffer, (err) => {
         if (err) {
           res.status(500).json({ error: 'Erro ao guardar imagem no servidor.' });
           return;
         }
         res.status(201).json({ url: `/uploads/${filename}` });
       });
+    },
+    (
+      err: { status?: number; type?: string; message?: string },
+      _req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      const status = err?.status === 413 || err?.type === 'entity.too.large' ? 413 : 400;
+      res.status(status).json({
+        error:
+          status === 413
+            ? 'A imagem é demasiado grande (máximo 15 MB). Escolhe uma foto menor.'
+            : 'Erro ao processar os dados da imagem enviada.',
+      });
     }
   );
 
   app.get('/uploads/:filename', (req, res) => {
     const safeName = path.basename(req.params.filename);
-    if (!/^[a-f0-9-]+\.(jpg|png|webp)$/i.test(safeName)) {
+    if (!/^[a-f0-9-]+\.(jpg|png|webp|gif)$/i.test(safeName)) {
       res.status(404).end();
       return;
     }

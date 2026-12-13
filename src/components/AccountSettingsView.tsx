@@ -27,7 +27,7 @@ import type {
   UserRole,
 } from '../types';
 import { ANGOLA_PROVINCES } from '../utils/format';
-import { uploadImageFile } from '../utils/image';
+import { isSupportedImageFile, uploadImageFile } from '../utils/image';
 import type { AppRoute } from './NavigationDrawer';
 
 interface AccountSettingsViewProps {
@@ -159,7 +159,7 @@ export function AccountSettingsView({
 
     setAvatarError('');
     setProfileNotice('');
-    if (!file.type.startsWith('image/')) {
+    if (!isSupportedImageFile(file)) {
       setAvatarError('Seleciona um ficheiro de imagem válido (JPEG, PNG ou WebP).');
       return;
     }
@@ -242,24 +242,17 @@ export function AccountSettingsView({
 
   const handleUploadVerificationDoc = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setVerifyFeedback(null);
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    if (!isSupportedImageFile(file)) {
       setVerifyFeedback({ type: 'err', text: 'Envia uma imagem JPEG, PNG ou WebP do documento.' });
       return;
     }
     setUploadingDoc(true);
     try {
-      const res = await fetch('/api/upload', {
-        method: 'POST',
-        headers: { 'Content-Type': file.type },
-        body: file,
-      });
-      const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
-      if (!res.ok || !data.url) {
-        throw new Error(data.error || 'Não foi possível enviar o comprovativo.');
-      }
-      setDocPhotoUrl(data.url);
+      const url = await uploadImageFile(file, 1000);
+      setDocPhotoUrl(url);
     } catch (err) {
       setVerifyFeedback({
         type: 'err',

@@ -39,6 +39,7 @@ import {
   PRODUCT_TAXONOMY,
   sanitizeId,
 } from '../utils/format';
+import { isSupportedImageFile, uploadImageFile } from '../utils/image';
 import { ProductMedia } from './ProductMedia';
 
 interface SellerStudioProps {
@@ -71,49 +72,6 @@ const QUICK_VARIANT_PRESETS = [
   '128GB',
   '256GB',
 ];
-
-async function compressImageToJpegBlob(file: File): Promise<Blob> {
-  const imageUrl = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Não foi possível ler a imagem selecionada.'));
-      el.src = imageUrl;
-    });
-
-    const maxDim = 1000;
-    let width = img.naturalWidth || 800;
-    let height = img.naturalHeight || 600;
-    if (width > maxDim || height > maxDim) {
-      if (width >= height) {
-        height = Math.round((height * maxDim) / width);
-        width = maxDim;
-      } else {
-        width = Math.round((width * maxDim) / height);
-        height = maxDim;
-      }
-    }
-
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      return file;
-    }
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, width, height);
-    ctx.drawImage(img, 0, 0, width, height);
-
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.84)
-    );
-    return blob || file;
-  } finally {
-    URL.revokeObjectURL(imageUrl);
-  }
-}
 
 export function SellerStudio({
   mode = 'both',
@@ -356,7 +314,7 @@ export function SellerStudio({
     }
 
     for (const file of filesToUpload) {
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      if (!isSupportedImageFile(file)) {
         setFeedback({ type: 'err', text: 'Seleciona apenas imagens JPEG, PNG ou WebP.' });
         return;
       }
@@ -366,18 +324,8 @@ export function SellerStudio({
     try {
       const uploadedUrls: string[] = [];
       for (const file of filesToUpload) {
-        const compressedBlob = await compressImageToJpegBlob(file);
-        const res = await fetch('/api/upload', {
-          method: 'POST',
-          headers: { 'Content-Type': compressedBlob.type || 'image/jpeg' },
-          body: compressedBlob,
-        });
-
-        const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
-        if (!res.ok || !data.url) {
-          throw new Error(data.error || 'Falha ao enviar imagem para o servidor.');
-        }
-        uploadedUrls.push(data.url);
+        const url = await uploadImageFile(file, 1000);
+        uploadedUrls.push(url);
       }
 
       setImageUrls((prev) => [...prev, ...uploadedUrls].slice(0, MAX_PRODUCT_IMAGES));
