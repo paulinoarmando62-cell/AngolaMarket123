@@ -281,14 +281,14 @@ export function ProductDetailModal({
                     <span>
                       {product.productType === 'digital'
                         ? 'Entrega digital instantânea após confirmação de pagamento'
-                        : 'Envio expresso em Luanda (24–48h) e restantes províncias de Angola'}
+                        : 'De momento só fazemos entregas nas províncias de Luanda e Icolo e Bengo (24–48h)'}
                     </span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <ShieldCheck className="w-4 h-4 text-[#0B4FD9] shrink-0" aria-hidden="true" />
                     <span>
-                      Multicaixa Express, PayPay, Referência Bancária ou Cash on Delivery
-                      (Pagamento na Entrega)
+                      <strong>Paga apenas no acto da entrega se quiseres</strong> (Cash on
+                      Delivery), ou antecipa por Multicaixa Express, PayPay e Referência
                     </span>
                   </div>
                 </div>

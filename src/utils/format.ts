@@ -364,8 +364,9 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, { name: string; subtit
     subtitle: 'Entidade 00412 · Válido em qualquer ATM ou Internet Banking',
   },
   entrega: {
-    name: 'Cash on Delivery (Pagamento na Entrega)',
-    subtitle: 'Pagamento em dinheiro ou TPA móvel no ato da entrega em Angola',
+    name: 'Cash on Delivery — Pagar apenas no Acto da Entrega',
+    subtitle:
+      'Se quiseres, não pagas nada agora: pagas em dinheiro ou TPA móvel apenas quando receberes em mãos em Angola',
   },
 };
 
@@ -393,6 +394,7 @@ export const WITHDRAWAL_STATUS_LABELS: Record<WithdrawalStatus, { label: string;
 
 export const ANGOLA_PROVINCES = [
   'Luanda',
+  'Icolo e Bengo',
   'Benguela',
   'Huambo',
   'Huíla',
@@ -411,6 +413,8 @@ export const ANGOLA_PROVINCES = [
   'Cuando Cubango',
   'Cuanza Norte',
 ] as const;
+
+export const DELIVERY_PROVINCES = ['Luanda', 'Icolo e Bengo'] as const;
 
 export function sanitizeId(raw: string): string {
   return raw

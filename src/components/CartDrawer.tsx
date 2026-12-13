@@ -11,8 +11,8 @@ import type {
   UserPrivateInfo,
 } from '../types';
 import {
-  ANGOLA_PROVINCES,
   calculateCouponDiscount,
+  DELIVERY_PROVINCES,
   formatAoa,
   PAYMENT_METHOD_LABELS,
   PLATFORM_SALE_FEE_RATE,
@@ -58,7 +58,12 @@ export function CartDrawer({
   const [step, setStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
   const [buyerName, setBuyerName] = useState(user?.displayName || '');
   const [buyerPhone, setBuyerPhone] = useState(privateInfo?.phone || '');
-  const [province, setProvince] = useState(privateInfo?.province || 'Luanda');
+  const [province, setProvince] = useState<string>(
+    privateInfo?.province &&
+      (DELIVERY_PROVINCES as readonly string[]).includes(privateInfo.province)
+      ? privateInfo.province
+      : 'Luanda'
+  );
   const [deliveryAddress, setDeliveryAddress] = useState(privateInfo?.address || '');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('multicaixa_express');
   const [affiliateCode, setAffiliateCode] = useState(initialReferralCode);
@@ -75,7 +80,7 @@ export function CartDrawer({
 
   const subtotalAoa = items.reduce((sum, item) => sum + item.product.priceAoa * item.quantity, 0);
   const hasPhysical = items.some((i) => i.product.productType === 'fisico');
-  const shippingAoa = !hasPhysical ? 0 : subtotalAoa >= 150000 ? 0 : province === 'Luanda' ? 2500 : 5500;
+  const shippingAoa = !hasPhysical ? 0 : subtotalAoa >= 150000 ? 0 : province === 'Luanda' ? 2500 : 3500;
   const discountAoa = appliedCoupon ? calculateCouponDiscount(appliedCoupon, subtotalAoa) : 0;
   const totalAoa = Math.max(0, subtotalAoa + shippingAoa - discountAoa);
   const platformFeeAoa = Math.round(subtotalAoa * PLATFORM_SALE_FEE_RATE);
@@ -128,7 +133,14 @@ export function CartDrawer({
     setErrorMsg('');
     if (user?.displayName && !buyerName) setBuyerName(user.displayName);
     if (privateInfo?.phone && !buyerPhone) setBuyerPhone(privateInfo.phone);
-    if (privateInfo?.province) setProvince(privateInfo.province);
+    if (
+      privateInfo?.province &&
+      (DELIVERY_PROVINCES as readonly string[]).includes(privateInfo.province)
+    ) {
+      setProvince(privateInfo.province);
+    } else {
+      setProvince('Luanda');
+    }
     if (privateInfo?.address && !deliveryAddress) setDeliveryAddress(privateInfo.address);
     setStep('checkout');
   };
@@ -365,8 +377,10 @@ export function CartDrawer({
                   </div>
                 </div>
                 <p className="text-sm text-[#475569] leading-relaxed">
-                  A tua encomenda para <strong>{confirmedOrder.province}</strong> foi gravada na tua
-                  conta AngolaMarket.
+                  A tua encomenda para <strong>{confirmedOrder.province}, Angola</strong> foi
+                  gravada na tua conta AngolaMarket.
+                  {confirmedOrder.paymentMethod === 'entrega' &&
+                    ' Escolheste pagar apenas no acto da entrega: só pagas quando receberes em mãos.'}
                 </p>
               </div>
 
@@ -427,15 +441,26 @@ export function CartDrawer({
             </div>
           ) : step === 'cart' ? (
             <div className="space-y-4">
+              <div className="p-3.5 rounded-lg bg-[#0B2252] text-white text-xs space-y-1">
+                <div className="font-semibold text-[#93C5FD]">
+                  Entregas apenas em Luanda e Icolo e Bengo
+                </div>
+                <p className="text-white/90 leading-relaxed">
+                  De momento realizamos entregas exclusivamente nas províncias de{' '}
+                  <strong>Luanda</strong> e <strong>Icolo e Bengo</strong>. No passo seguinte podes
+                  escolher <strong>pagar apenas no acto da entrega</strong> se quiseres.
+                </p>
+              </div>
+
               {hasPhysical && (
                 <div className="p-3.5 rounded-lg bg-[#EFF4FF] border border-[#D9E2F3] text-xs text-[#1E3A8A]">
                   {subtotalAoa >= 150000 ? (
-                    <span>Entrega gratuita desbloqueada para esta encomenda.</span>
+                    <span>Entrega gratuita em Luanda e Icolo e Bengo desbloqueada.</span>
                   ) : (
                     <span>
                       Adiciona mais{' '}
                       <strong className="tabular-nums">{formatAoa(150000 - subtotalAoa)}</strong>{' '}
-                      para entrega gratuita em Angola.
+                      para entrega gratuita em Luanda e Icolo e Bengo.
                     </span>
                   )}
                 </div>
@@ -574,14 +599,14 @@ export function CartDrawer({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
-                    Província
+                    Província de Entrega
                   </label>
                   <select
                     value={province}
                     onChange={(e) => setProvince(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] text-sm bg-white focus:outline-none focus:border-[#0B4FD9]"
                   >
-                    {ANGOLA_PROVINCES.map((prov) => (
+                    {DELIVERY_PROVINCES.map((prov) => (
                       <option key={prov} value={prov}>
                         {prov}
                       </option>
@@ -600,14 +625,26 @@ export function CartDrawer({
                   maxLength={240}
                   value={deliveryAddress}
                   onChange={(e) => setDeliveryAddress(e.target.value)}
-                  placeholder="Ex: Talatona, Condomínio Girassol, Rua 4"
+                  placeholder="Ex: Talatona, Condomínio Girassol, Rua 4 ou Catete, Icolo e Bengo"
                   className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] text-sm focus:outline-none focus:border-[#0B4FD9]"
                 />
               </div>
 
+              <div className="p-3.5 rounded-xl bg-[#F5F8FF] border border-[#D9E2F3] text-xs text-[#0F1E3D] space-y-1">
+                <div className="font-semibold text-[#0B4FD9]">
+                  Aviso de Envio & Pagamento Flexível
+                </div>
+                <p className="text-[#475569] leading-relaxed">
+                  De momento realizamos entregas apenas em{' '}
+                  <strong>Luanda e Icolo e Bengo</strong>. Se quiseres, seleciona{' '}
+                  <strong>Pagar apenas no Acto da Entrega</strong> abaixo para pagares só ao
+                  receber o pedido em mãos.
+                </p>
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-[#0F1E3D] mb-2">
-                  Método de Pagamento Local
+                  Método de Pagamento Local (ou apenas no acto da entrega)
                 </label>
                 <div className="space-y-2">
                   {(Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[]).map((method) => {

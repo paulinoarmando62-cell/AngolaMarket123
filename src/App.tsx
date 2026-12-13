@@ -20,6 +20,7 @@ import { AdminPanel } from './components/AdminPanel';
 import { AffiliateHub } from './components/AffiliateHub';
 import { CartDrawer } from './components/CartDrawer';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { HeroBannerCarousel } from './components/HeroBannerCarousel';
 import { NavigationDrawer, type AppRoute } from './components/NavigationDrawer';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
@@ -27,7 +28,7 @@ import { PurchasesAndCouponsView } from './components/PurchasesAndCouponsView';
 import { SalesWorkspace } from './components/SalesWorkspace';
 import { SellerStudio } from './components/SellerStudio';
 import { WalletView } from './components/WalletView';
-import { HERO_IMAGE_URL } from './data/catalog';
+import type { PromoBannerSlide } from './data/catalog';
 import { auth, db, googleProvider, handleFirestoreError, isAdminUser, OperationType } from './firebase';
 import type {
   AbandonedCheckoutRecord,
@@ -96,7 +97,6 @@ function AngolaMarketPlatform() {
   const [wallet, setWallet] = useState<WalletRecord | null>(null);
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>([]);
   const [referralCodeParam, setReferralCodeParam] = useState('');
-  const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -494,6 +494,27 @@ function AngolaMarketPlatform() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleBannerAction = (slide: PromoBannerSlide) => {
+    if (slide.action === 'affiliates') {
+      navigateTo('affiliates');
+      return;
+    }
+    if (slide.action === 'add-product') {
+      setEditingProduct(null);
+      navigateTo('add-product');
+      return;
+    }
+    if (slide.category) {
+      setSelectedCategory(slide.category);
+    } else {
+      setSelectedCategory('todos');
+    }
+    setActiveRoute('catalog');
+    window.setTimeout(() => {
+      document.getElementById('catalogo-grid')?.scrollIntoView({ behavior: 'smooth' });
+    }, 60);
+  };
+
   const hasFiltersActive =
     searchQuery.trim().length > 0 || selectedCategory !== 'todos' || typeFilter !== 'todos';
 
@@ -636,23 +657,38 @@ function AngolaMarketPlatform() {
       </header>
 
       <main className="flex-1 w-full">
+        {/* Explicit Regional Delivery & Optional COD Notice Bar */}
+        <div className="bg-[#0B2252] text-white border-b border-[#163470]">
+          <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-2 flex flex-col sm:flex-row items-center justify-center sm:justify-between gap-1 sm:gap-4 text-center sm:text-left text-[11px] sm:text-xs">
+            <span className="font-medium">
+              <strong className="text-[#93C5FD]">Atenção às Entregas:</strong> De momento só
+              fazemos entregas nas províncias de <strong>Luanda</strong> e{' '}
+              <strong>Icolo e Bengo</strong>.
+            </span>
+            <span className="text-white/90">
+              Paga apenas no acto da entrega se quiseres (Cash on Delivery)
+            </span>
+          </div>
+        </div>
+
         {(activeRoute === 'catalog' || activeRoute === 'academy') && (
           <>
             {activeRoute === 'catalog' ? (
               <section className="bg-white border-b border-[#D9E2F3]">
-                <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-8 sm:py-10 lg:py-14">
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 lg:gap-12 items-stretch">
-                    <div className="lg:col-span-6 flex flex-col justify-center space-y-4 sm:space-y-5">
+                <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-8 sm:py-10 lg:py-12">
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 lg:gap-10 items-stretch">
+                    <div className="lg:col-span-5 flex flex-col justify-center space-y-4 sm:space-y-5">
                       <div className="text-xs font-semibold uppercase tracking-wider text-[#0B4FD9]">
-                        Marketplace de Angola · Produtos Físicos e Digitais
+                        Entregas em Luanda e Icolo e Bengo · Paga na Entrega se Quiseres
                       </div>
-                      <h1 className="font-display text-2xl sm:text-5xl font-bold text-[#0F1E3D] leading-[1.1] tracking-tight [text-wrap:balance]">
-                        Compra, vende e lucra com comissões em Kwanzas.
+                      <h1 className="font-display text-2xl sm:text-4xl lg:text-[42px] font-bold text-[#0F1E3D] leading-[1.12] tracking-tight [text-wrap:balance]">
+                        Compra online e paga só no acto da entrega se quiseres.
                       </h1>
                       <p className="text-sm sm:text-base text-[#475569] leading-relaxed max-w-xl">
-                        Encontra eletrónicos, electrodomésticos, moda e cursos digitais da
-                        AngolaMarket Academy com pagamento seguro por Multicaixa Express, PayPay,
-                        Referência Bancária e Cash on Delivery.
+                        De momento realizamos entregas exclusivamente nas províncias de{' '}
+                        <strong className="text-[#0F1E3D]">Luanda e Icolo e Bengo</strong>. Escolhe
+                        pagar apenas no acto da entrega em dinheiro/TPA ou antecipa por Multicaixa
+                        Express, PayPay e Referência.
                       </p>
                       <div className="pt-1 flex flex-wrap items-center gap-3 sm:gap-4">
                         <a
@@ -675,61 +711,42 @@ function AngolaMarketPlatform() {
                       </div>
                     </div>
 
-                    <div className="lg:col-span-6">
-                      <div className="w-full h-full min-h-[220px] sm:min-h-[260px] lg:min-h-[380px] rounded-2xl overflow-hidden border border-[#D9E2F3] bg-[#EFF4FF]">
-                        {!heroImgFailed ? (
-                          <img
-                            src={HERO_IMAGE_URL}
-                            alt="Coleção em destaque no AngolaMarket"
-                            referrerPolicy="no-referrer"
-                            onError={() => setHeroImgFailed(true)}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center bg-[#0B4FD9] text-white gap-3">
-                            <img
-                              src={BRAND_LOGO_URL}
-                              alt="AngolaMarket"
-                              className="w-20 h-20 rounded-2xl object-cover border border-white/25"
-                            />
-                            <span className="font-display text-2xl font-bold">AngolaMarket</span>
-                          </div>
-                        )}
-                      </div>
+                    <div className="lg:col-span-7">
+                      <HeroBannerCarousel onSlideAction={handleBannerAction} />
                     </div>
                   </div>
 
                   <div className="mt-8 sm:mt-10 pt-6 sm:pt-8 border-t border-[#D9E2F3] grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
                     <div>
                       <div className="text-xs sm:text-sm font-semibold text-[#0F1E3D]">
+                        Luanda e Icolo e Bengo
+                      </div>
+                      <div className="text-[11px] sm:text-xs text-[#475569] mt-1">
+                        De momento entregamos exclusivamente em Luanda e Icolo e Bengo (24–48h)
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs sm:text-sm font-semibold text-[#0F1E3D]">
+                        Paga no Acto da Entrega se Quiseres
+                      </div>
+                      <div className="text-[11px] sm:text-xs text-[#475569] mt-1">
+                        Cash on Delivery opcional: paga só ao receber o produto em mãos
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs sm:text-sm font-semibold text-[#0F1E3D]">
                         Multicaixa Express & PayPay
                       </div>
                       <div className="text-[11px] sm:text-xs text-[#475569] mt-1">
-                        Pagamentos locais instantâneos e referência EMIS
+                        Pagamentos digitais locais e Referência EMIS também disponíveis
                       </div>
                     </div>
                     <div>
                       <div className="text-xs sm:text-sm font-semibold text-[#0F1E3D]">
-                        Entrega em 18 Províncias
+                        Vendedores & Afiliados
                       </div>
                       <div className="text-[11px] sm:text-xs text-[#475569] mt-1">
-                        Envios em 24–48h em Luanda e rede nacional
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-xs sm:text-sm font-semibold text-[#0F1E3D]">
-                        Para Afiliados
-                      </div>
-                      <div className="text-[11px] sm:text-xs text-[#475569] mt-1">
-                        Comissões definidas por cada vendedor por venda
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-xs sm:text-sm font-semibold text-[#0F1E3D]">
-                        Dropshipping & Vendedores
-                      </div>
-                      <div className="text-[11px] sm:text-xs text-[#475569] mt-1">
-                        Publica produtos físicos ou cursos digitais em minutos
+                        Publica produtos ou ganha até 60% por venda em Kwanzas
                       </div>
                     </div>
                   </div>
@@ -1194,8 +1211,8 @@ function AngolaMarketPlatform() {
               <span className="font-display text-base font-bold text-[#0F1E3D]">AngolaMarket</span>
             </div>
             <p className="mt-1.5">
-              Marketplace angolano de comércio eletrónico · Multicaixa Express · PayPay · Referência
-              EMIS
+              De momento entregamos exclusivamente em Luanda e Icolo e Bengo · Paga apenas no
+              acto da entrega se quiseres (Cash on Delivery)
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-4 sm:gap-6 font-medium">
