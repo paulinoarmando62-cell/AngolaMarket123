@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { doc, enableNetwork, getDocFromServer, initializeFirestore } from 'firebase/firestore';
 import appletFirebaseConfig from '../firebase-applet-config.json';
 
 const firebaseConfig = {
@@ -16,7 +16,11 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = initializeFirestore(
+  app,
+  { experimentalAutoDetectLongPolling: true },
+  firebaseConfig.firestoreDatabaseId
+);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
@@ -29,6 +33,41 @@ export function isAdminUser(user: { email?: string | null; emailVerified?: boole
       user.email &&
       user.email.toLowerCase() === ADMIN_EMAIL
   );
+}
+
+export function isFirestoreOfflineError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === 'unavailable') return true;
+  const message = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  return (
+    message.includes('client is offline') ||
+    message.includes('network-request-failed') ||
+    message.includes('unavailable')
+  );
+}
+
+export async function retryFirestoreRead<T>(
+  operation: () => Promise<T>,
+  retries = 2
+): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      lastError = error;
+      if (!isFirestoreOfflineError(error) || attempt === retries) {
+        throw error;
+      }
+      try {
+        await enableNetwork(db);
+      } catch {
+        // Ignore enableNetwork errors while retrying
+      }
+      await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+    }
+  }
+  throw lastError;
 }
 
 export enum OperationType {
@@ -87,8 +126,8 @@ async function testConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Verifique a configuração do Firebase.');
+    if (isFirestoreOfflineError(error)) {
+      console.warn('Firestore connection check detected offline state; retrying on demand.');
     }
   }
 }

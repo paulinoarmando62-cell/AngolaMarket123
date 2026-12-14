@@ -8,12 +8,13 @@ import {
   getDocs,
   limit,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 import {
-  Award,
   BadgeCheck,
   CheckCircle2,
   CreditCard,
@@ -23,7 +24,6 @@ import {
   PauseCircle,
   Pencil,
   PlayCircle,
-  PlusCircle,
   RefreshCw,
   ShieldAlert,
   Smartphone,
@@ -34,7 +34,15 @@ import {
   Unlock,
   XCircle,
 } from 'lucide-react';
-import { ADMIN_EMAIL, db, handleFirestoreError, isAdminUser, OperationType } from '../firebase';
+import {
+  ADMIN_EMAIL,
+  db,
+  handleFirestoreError,
+  isAdminUser,
+  isFirestoreOfflineError,
+  OperationType,
+  retryFirestoreRead,
+} from '../firebase';
 import type {
   AccountVerificationRecord,
   AffiliateLinkRecord,
@@ -118,8 +126,8 @@ export function AdminPanel({
   const [deliveryZones, setDeliveryZones] = useState<DeliveryZone[]>([]);
   const [adminWallet, setAdminWallet] = useState<WalletRecord | null>(null);
   const [settlingOrderId, setSettlingOrderId] = useState<string | null>(null);
-  const [creditAmounts, setCreditAmounts] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
+  const [offlineError, setOfflineError] = useState<string | null>(null);
 
   // Marketplace selling mode (adminOnlySelling = true by default)
   const [adminOnlySelling, setAdminOnlySelling] = useState(true);
@@ -162,6 +170,7 @@ export function AdminPanel({
   const loadAdminData = useCallback(async () => {
     if (!authorized || !user) return;
     setLoading(true);
+    setOfflineError(null);
     try {
       const [
         ordersSnap,
@@ -175,19 +184,21 @@ export function AdminPanel({
         adminWalletSnap,
         paymentSettingsSnap,
         marketplaceSettingsSnap,
-      ] = await Promise.all([
-        getDocs(query(collection(db, 'orders'), limit(50))),
-        getDocs(query(collection(db, 'products'), limit(50))),
-        getDocs(query(collection(db, 'users'), limit(50))),
-        getDocs(query(collection(db, 'affiliateLinks'), limit(50))),
-        getDocs(query(collection(db, 'withdrawals'), limit(50))),
-        getDocs(query(collection(db, 'verifications'), limit(50))),
-        getDocs(query(collection(db, 'coupons'), limit(50))),
-        getDocs(query(collection(db, 'deliveryZones'), limit(200))),
-        getDoc(doc(db, 'wallets', user.uid)),
-        getDoc(doc(db, 'platformSettings', 'payments')),
-        getDoc(doc(db, 'platformSettings', 'marketplace')),
-      ]);
+      ] = await retryFirestoreRead(() =>
+        Promise.all([
+          getDocs(query(collection(db, 'orders'), limit(50))),
+          getDocs(query(collection(db, 'products'), limit(50))),
+          getDocs(query(collection(db, 'users'), limit(50))),
+          getDocs(query(collection(db, 'affiliateLinks'), limit(50))),
+          getDocs(query(collection(db, 'withdrawals'), limit(50))),
+          getDocs(query(collection(db, 'verifications'), limit(50))),
+          getDocs(query(collection(db, 'coupons'), limit(50))),
+          getDocs(query(collection(db, 'deliveryZones'), limit(200))),
+          getDoc(doc(db, 'wallets', user.uid)),
+          getDoc(doc(db, 'platformSettings', 'payments')),
+          getDoc(doc(db, 'platformSettings', 'marketplace')),
+        ])
+      );
 
       setOrders(
         ordersSnap.docs.map((d) => ({
@@ -259,7 +270,13 @@ export function AdminPanel({
         setAdminOnlySelling(true);
       }
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'admin_dashboard');
+      if (isFirestoreOfflineError(err)) {
+        setOfflineError(
+          'Ligação ao servidor indisponível ou cliente offline. Verifica a tua ligação e tenta novamente.'
+        );
+      } else {
+        handleFirestoreError(err, OperationType.LIST, 'admin_dashboard');
+      }
     } finally {
       setLoading(false);
     }
@@ -336,8 +353,54 @@ export function AdminPanel({
     }
   };
 
-  const handleSettleOrderWallets = async (order: OrderRecord) => {
-    if (order.walletSettled || order.status === 'cancelled') return;
+  const resolveAffiliateUidForOrder = async (rawCode?: string): Promise<string | null> => {
+    const cleanCode = rawCode?.trim();
+    if (!cleanCode) return null;
+    const upperCode = cleanCode.toUpperCase();
+
+    const matchedUser = users.find((u) => u.affiliateCode?.toUpperCase() === upperCode);
+    if (matchedUser) return matchedUser.uid;
+
+    const matchedLink = affiliateLinks.find((l) => l.affiliateCode?.toUpperCase() === upperCode);
+    if (matchedLink) return matchedLink.affiliateUid;
+
+    const usersSnap = await getDocs(
+      query(collection(db, 'users'), where('affiliateCode', '==', cleanCode), limit(1))
+    );
+    if (!usersSnap.empty) {
+      return usersSnap.docs[0].id;
+    }
+
+    const linksSnap = await getDocs(
+      query(collection(db, 'affiliateLinks'), where('affiliateCode', '==', cleanCode), limit(1))
+    );
+    if (!linksSnap.empty) {
+      return (linksSnap.docs[0].data() as AffiliateLinkRecord).affiliateUid || null;
+    }
+
+    return null;
+  };
+
+  const handleOrderStatusChange = async (order: OrderRecord, nextStatus: OrderStatus) => {
+    const shouldAutoSettle =
+      (nextStatus === 'paid' || nextStatus === 'delivered') && !order.walletSettled;
+
+    if (!shouldAutoSettle) {
+      try {
+        await updateDoc(doc(db, 'orders', order.id), {
+          status: nextStatus,
+          updatedAt: serverTimestamp(),
+        });
+        setOrders((prev) =>
+          prev.map((o) => (o.id === order.id ? { ...o, status: nextStatus } : o))
+        );
+        notify(`Pedido ${order.orderCode} atualizado para "${ORDER_STATUS_LABELS[nextStatus].label}".`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `orders/${order.id}`);
+      }
+      return;
+    }
+
     setSettlingOrderId(order.id);
     try {
       const itemsSnap = await getDocs(query(collection(db, 'orders', order.id, 'items'), limit(50)));
@@ -346,94 +409,266 @@ export function AdminPanel({
         ...(d.data() as Omit<OrderItemRecord, 'id'>),
       }));
 
-      const sellerTotals: Record<string, number> = {};
-      items.forEach((item) => {
-        if (item.sellerId) {
-          sellerTotals[item.sellerId] = (sellerTotals[item.sellerId] || 0) + item.lineTotalAoa;
-        }
-      });
+      const affiliateUid = await resolveAffiliateUidForOrder(order.affiliateCode);
 
-      const fallbackSellerId = order.sellerIds?.[0];
-      if (Object.keys(sellerTotals).length === 0 && fallbackSellerId) {
-        sellerTotals[fallbackSellerId] = order.subtotalAoa;
+      // Resolve product commission metadata for ordered items
+      const productMap = new Map<string, Product>();
+      products.forEach((p) => productMap.set(p.id, p));
+      const missingProductIds = Array.from(
+        new Set(items.map((item) => item.productId).filter((pid) => pid && !productMap.has(pid)))
+      );
+      if (missingProductIds.length > 0) {
+        const fetchedProducts = await Promise.all(
+          missingProductIds.map((pid) => getDoc(doc(db, 'products', pid)))
+        );
+        fetchedProducts.forEach((snap) => {
+          if (snap.exists()) {
+            productMap.set(snap.id, { id: snap.id, ...(snap.data() as Omit<Product, 'id'>) });
+          }
+        });
       }
+
+      type WalletDelta = { sellerDelta: number; affiliateDelta: number; adminFeeDelta: number };
+      const walletDeltas: Record<string, WalletDelta> = {};
+      const addWalletDelta = (
+        uid: string,
+        sellerDelta: number,
+        affiliateDelta: number,
+        adminFeeDelta: number
+      ) => {
+        if (!uid) return;
+        const curr = walletDeltas[uid] || { sellerDelta: 0, affiliateDelta: 0, adminFeeDelta: 0 };
+        walletDeltas[uid] = {
+          sellerDelta: curr.sellerDelta + sellerDelta,
+          affiliateDelta: curr.affiliateDelta + affiliateDelta,
+          adminFeeDelta: curr.adminFeeDelta + adminFeeDelta,
+        };
+      };
+
+      type LinkDelta = { linkId: string; conversionsDelta: number; earningsDelta: number };
+      const linkDeltas: Record<string, LinkDelta> = {};
 
       let totalAdminFeeAoa = 0;
-      for (const [sellerId, grossAoa] of Object.entries(sellerTotals)) {
-        const adminFee = Math.round(grossAoa * PLATFORM_SALE_FEE_RATE);
-        const sellerNet = Math.max(0, grossAoa - adminFee);
-        totalAdminFeeAoa += adminFee;
+      let totalSellerNetAoa = 0;
+      let totalAffiliateFeeAoa = 0;
 
-        const sellerWalletRef = doc(db, 'wallets', sellerId);
-        const sellerSnap = await getDoc(sellerWalletRef);
-        if (sellerSnap.exists()) {
-          const curr = sellerSnap.data() as WalletRecord;
-          await updateDoc(sellerWalletRef, {
-            sellerBalanceAoa: curr.sellerBalanceAoa + sellerNet,
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          await setDoc(sellerWalletRef, {
-            uid: sellerId,
-            sellerBalanceAoa: sellerNet,
-            affiliateBalanceAoa: 0,
-            platformFeesAoa: 0,
-            totalWithdrawnAoa: 0,
-            updatedAt: serverTimestamp(),
-          });
+      if (items.length > 0) {
+        for (const item of items) {
+          const itemAdminFee = Math.round(item.lineTotalAoa * PLATFORM_SALE_FEE_RATE);
+          const prod = productMap.get(item.productId);
+          const sellerId = item.sellerId || order.sellerIds?.[0] || '';
+          const matchedLink = affiliateUid
+            ? affiliateLinks.find(
+                (l) => l.affiliateUid === affiliateUid && l.productId === item.productId
+              )
+            : undefined;
+          const commissionRate = prod?.commissionRate ?? matchedLink?.commissionRate ?? 10;
+          const affiliateMode = prod?.affiliateMode ?? 'aberta';
+          const canPayAffiliate =
+            Boolean(affiliateUid) && (affiliateMode !== 'fechada' || affiliateUid === sellerId);
+          const itemAffiliateFee = canPayAffiliate
+            ? Math.round((item.lineTotalAoa * commissionRate) / 100)
+            : 0;
+          const itemSellerNet = Math.max(0, item.lineTotalAoa - itemAdminFee - itemAffiliateFee);
+
+          totalAdminFeeAoa += itemAdminFee;
+          totalSellerNetAoa += itemSellerNet;
+          totalAffiliateFeeAoa += itemAffiliateFee;
+
+          if (sellerId) {
+            addWalletDelta(sellerId, itemSellerNet, 0, 0);
+          }
+          if (affiliateUid && itemAffiliateFee > 0) {
+            addWalletDelta(affiliateUid, 0, itemAffiliateFee, 0);
+            const candidateLinkId =
+              matchedLink?.id || sanitizeId(`${affiliateUid.slice(0, 12)}_${item.productId}`);
+            const currLinkDelta = linkDeltas[candidateLinkId] || {
+              linkId: candidateLinkId,
+              conversionsDelta: 0,
+              earningsDelta: 0,
+            };
+            linkDeltas[candidateLinkId] = {
+              linkId: candidateLinkId,
+              conversionsDelta: currLinkDelta.conversionsDelta + item.quantity,
+              earningsDelta: currLinkDelta.earningsDelta + itemAffiliateFee,
+            };
+          }
+        }
+      } else {
+        const fallbackSellerId = order.sellerIds?.[0] || '';
+        const adminFee = Math.round(order.subtotalAoa * PLATFORM_SALE_FEE_RATE);
+        const affiliateFee = affiliateUid ? Math.round((order.subtotalAoa * 10) / 100) : 0;
+        const sellerNet = Math.max(0, order.subtotalAoa - adminFee - affiliateFee);
+        totalAdminFeeAoa = adminFee;
+        totalSellerNetAoa = sellerNet;
+        totalAffiliateFeeAoa = affiliateFee;
+        if (fallbackSellerId) {
+          addWalletDelta(fallbackSellerId, sellerNet, 0, 0);
+        }
+        if (affiliateUid && affiliateFee > 0) {
+          addWalletDelta(affiliateUid, 0, affiliateFee, 0);
         }
       }
 
-      if (totalAdminFeeAoa === 0) {
-        totalAdminFeeAoa = order.platformFeeAoa ?? Math.round(order.subtotalAoa * PLATFORM_SALE_FEE_RATE);
+      if (totalAdminFeeAoa > 0) {
+        addWalletDelta(user.uid, 0, 0, totalAdminFeeAoa);
       }
 
-      await creditAdminPlatformFees(totalAdminFeeAoa);
-      await updateDoc(doc(db, 'orders', order.id), {
-        walletSettled: true,
-        platformFeeAoa: order.platformFeeAoa ?? totalAdminFeeAoa,
-        sellerNetAoa: order.sellerNetAoa ?? Math.max(0, order.subtotalAoa - totalAdminFeeAoa),
-        updatedAt: serverTimestamp(),
+      const participantUids = Object.keys(walletDeltas);
+      const linkIds = Object.keys(linkDeltas);
+
+      let updatedAdminWallet: WalletRecord | null = null;
+      const updatedLinkValues: Record<string, { conversions: number; earningsAoa: number }> = {};
+
+      const txResult = await runTransaction(db, async (tx) => {
+        const orderRef = doc(db, 'orders', order.id);
+        const freshOrderSnap = await tx.get(orderRef);
+        if (!freshOrderSnap.exists()) {
+          throw new Error('Pedido não encontrado.');
+        }
+
+        const freshOrder = freshOrderSnap.data() as OrderRecord;
+        if (freshOrder.walletSettled) {
+          tx.update(orderRef, {
+            status: nextStatus,
+            updatedAt: serverTimestamp(),
+          });
+          return { alreadySettled: true as const };
+        }
+
+        const walletRefs = participantUids.map((uid) => doc(db, 'wallets', uid));
+        const linkRefs = linkIds.map((id) => doc(db, 'affiliateLinks', id));
+        const [walletSnaps, linkSnaps] = await Promise.all([
+          Promise.all(walletRefs.map((ref) => tx.get(ref))),
+          Promise.all(linkRefs.map((ref) => tx.get(ref))),
+        ]);
+
+        walletSnaps.forEach((snap, idx) => {
+          const uid = participantUids[idx];
+          const d = walletDeltas[uid];
+          const ref = walletRefs[idx];
+
+          if (snap.exists()) {
+            const curr = snap.data() as WalletRecord;
+            const nextSeller = (curr.sellerBalanceAoa || 0) + d.sellerDelta;
+            const nextAff = (curr.affiliateBalanceAoa || 0) + d.affiliateDelta;
+            const nextAdminFees = (curr.platformFeesAoa || 0) + d.adminFeeDelta;
+            tx.update(ref, {
+              sellerBalanceAoa: nextSeller,
+              affiliateBalanceAoa: nextAff,
+              platformFeesAoa: nextAdminFees,
+              updatedAt: serverTimestamp(),
+            });
+            if (uid === user.uid) {
+              updatedAdminWallet = {
+                ...curr,
+                sellerBalanceAoa: nextSeller,
+                affiliateBalanceAoa: nextAff,
+                platformFeesAoa: nextAdminFees,
+              };
+            }
+          } else {
+            const createdWallet: WalletRecord = {
+              uid,
+              sellerBalanceAoa: d.sellerDelta,
+              affiliateBalanceAoa: d.affiliateDelta,
+              platformFeesAoa: d.adminFeeDelta,
+              totalWithdrawnAoa: 0,
+            };
+            tx.set(ref, {
+              ...createdWallet,
+              updatedAt: serverTimestamp(),
+            });
+            if (uid === user.uid) {
+              updatedAdminWallet = createdWallet;
+            }
+          }
+        });
+
+        linkSnaps.forEach((snap, idx) => {
+          if (!snap.exists()) return;
+          const linkId = linkIds[idx];
+          const ld = linkDeltas[linkId];
+          const curr = snap.data() as AffiliateLinkRecord;
+          const nextConversions = (curr.conversions || 0) + ld.conversionsDelta;
+          const nextEarnings = (curr.earningsAoa || 0) + ld.earningsDelta;
+          tx.update(linkRefs[idx], {
+            conversions: nextConversions,
+            earningsAoa: nextEarnings,
+            updatedAt: serverTimestamp(),
+          });
+          updatedLinkValues[linkId] = {
+            conversions: nextConversions,
+            earningsAoa: nextEarnings,
+          };
+        });
+
+        tx.update(orderRef, {
+          status: nextStatus,
+          walletSettled: true,
+          platformFeeAoa: totalAdminFeeAoa,
+          sellerNetAoa: totalSellerNetAoa,
+          updatedAt: serverTimestamp(),
+        });
+
+        return { alreadySettled: false as const };
       });
+
+      if (txResult.alreadySettled) {
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.id === order.id ? { ...o, status: nextStatus, walletSettled: true } : o
+          )
+        );
+        notify(`Pedido ${order.orderCode} atualizado para "${ORDER_STATUS_LABELS[nextStatus].label}".`);
+        return;
+      }
+
+      if (updatedAdminWallet) {
+        setAdminWallet(updatedAdminWallet);
+      }
+      if (Object.keys(updatedLinkValues).length > 0) {
+        setAffiliateLinks((prev) =>
+          prev.map((l) =>
+            updatedLinkValues[l.id]
+              ? {
+                  ...l,
+                  conversions: updatedLinkValues[l.id].conversions,
+                  earningsAoa: updatedLinkValues[l.id].earningsAoa,
+                }
+              : l
+          )
+        );
+      }
 
       setOrders((prev) =>
         prev.map((o) =>
           o.id === order.id
             ? {
                 ...o,
+                status: nextStatus,
                 walletSettled: true,
-                platformFeeAoa: o.platformFeeAoa ?? totalAdminFeeAoa,
-                sellerNetAoa: o.sellerNetAoa ?? Math.max(0, o.subtotalAoa - totalAdminFeeAoa),
+                platformFeeAoa: totalAdminFeeAoa,
+                sellerNetAoa: totalSellerNetAoa,
               }
             : o
         )
       );
+
+      const parts = [
+        `Vendedor ${formatAoa(totalSellerNetAoa)}`,
+        `Taxa Admin ${formatAoa(totalAdminFeeAoa)}`,
+      ];
+      if (totalAffiliateFeeAoa > 0 && order.affiliateCode) {
+        parts.push(`Afiliado (${order.affiliateCode}) ${formatAoa(totalAffiliateFeeAoa)}`);
+      }
       notify(
-        `Pedido ${order.orderCode} liquidado: 90% creditado ao vendedor e 10% (${formatAoa(totalAdminFeeAoa)}) na conta do administrador.`
+        `Pedido ${order.orderCode} marcado como "${ORDER_STATUS_LABELS[nextStatus].label}" e carteiras creditadas automaticamente (${parts.join(' · ')}).`
       );
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `orders/${order.id}`);
     } finally {
       setSettlingOrderId(null);
-    }
-  };
-
-  const handleOrderStatusChange = async (order: OrderRecord, nextStatus: OrderStatus) => {
-    try {
-      await updateDoc(doc(db, 'orders', order.id), {
-        status: nextStatus,
-        updatedAt: serverTimestamp(),
-      });
-      setOrders((prev) =>
-        prev.map((o) => (o.id === order.id ? { ...o, status: nextStatus } : o))
-      );
-      if ((nextStatus === 'paid' || nextStatus === 'delivered') && !order.walletSettled) {
-        await handleSettleOrderWallets({ ...order, status: nextStatus });
-      } else {
-        notify(`Pedido ${order.orderCode} atualizado para "${ORDER_STATUS_LABELS[nextStatus].label}".`);
-      }
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `orders/${order.id}`);
     }
   };
 
@@ -508,61 +743,6 @@ export function AdminPanel({
       notify(`Perfil de ${targetUser.displayName} atualizado.`);
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `users/${targetUser.uid}`);
-    }
-  };
-
-  const handleCreditSellerWallet = async (targetUser: UserProfile) => {
-    const raw = Number(creditAmounts[targetUser.uid] || 0);
-    if (!Number.isFinite(raw) || raw <= 0) {
-      notify('Indica um valor positivo em Kwanzas para creditar.');
-      return;
-    }
-    const amount = Math.round(raw);
-    try {
-      const walletRef = doc(db, 'wallets', targetUser.uid);
-      const snap = await getDoc(walletRef);
-      if (snap.exists()) {
-        const current = snap.data() as WalletRecord;
-        await updateDoc(walletRef, {
-          sellerBalanceAoa: current.sellerBalanceAoa + amount,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await setDoc(walletRef, {
-          uid: targetUser.uid,
-          sellerBalanceAoa: amount,
-          affiliateBalanceAoa: 0,
-          totalWithdrawnAoa: 0,
-          updatedAt: serverTimestamp(),
-        });
-      }
-      setCreditAmounts((prev) => ({ ...prev, [targetUser.uid]: '' }));
-      notify(`Creditado ${formatAoa(amount)} na carteira de ${targetUser.displayName}.`);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `wallets/${targetUser.uid}`);
-    }
-  };
-
-  const handleCreditAffiliateConversion = async (link: AffiliateLinkRecord) => {
-    const commissionAoa = Math.round((link.priceAoa * link.commissionRate) / 100);
-    const nextConversions = link.conversions + 1;
-    const nextEarnings = link.earningsAoa + commissionAoa;
-    try {
-      await updateDoc(doc(db, 'affiliateLinks', link.id), {
-        conversions: nextConversions,
-        earningsAoa: nextEarnings,
-        updatedAt: serverTimestamp(),
-      });
-      setAffiliateLinks((prev) =>
-        prev.map((l) =>
-          l.id === link.id
-            ? { ...l, conversions: nextConversions, earningsAoa: nextEarnings }
-            : l
-        )
-      );
-      notify(`Comissão de ${formatAoa(commissionAoa)} creditada para ${link.affiliateCode}.`);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `affiliateLinks/${link.id}`);
     }
   };
 
@@ -898,6 +1078,23 @@ export function AdminPanel({
         </div>
       )}
 
+      {offlineError && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-lg bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900">
+          <div className="flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 shrink-0 text-amber-700" />
+            <span>{offlineError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={loadAdminData}
+            disabled={loading}
+            className="px-3 py-1.5 rounded-md bg-amber-700 text-white hover:bg-amber-800 transition-colors cursor-pointer self-start sm:self-auto"
+          >
+            {loading ? 'A ligar...' : 'Tentar Novamente'}
+          </button>
+        </div>
+      )}
+
       {/* Admin Platform Account Balance Banner (10% sales + 200 Kz withdrawal fees) */}
       <div className="bg-[#0B4FD9] text-white rounded-2xl p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         <div>
@@ -1008,26 +1205,29 @@ export function AdminPanel({
                       <span className="font-mono">{order.paymentReference || '—'}</span>
                       {order.affiliateCode ? ` · Afiliado: ${order.affiliateCode}` : ''}
                     </div>
-                    <div className="text-xs text-[#475569] tabular-nums">
-                      Taxa Admin (10%):{' '}
-                      <strong className="text-[#0B4FD9]">
-                        {formatAoa(
-                          order.platformFeeAoa ?? Math.round(order.subtotalAoa * PLATFORM_SALE_FEE_RATE)
-                        )}
-                      </strong>{' '}
-                      · Lojista (90%):{' '}
-                      <strong>
-                        {formatAoa(
-                          order.sellerNetAoa ??
-                            Math.max(
-                              0,
-                              order.subtotalAoa -
-                                (order.platformFeeAoa ??
-                                  Math.round(order.subtotalAoa * PLATFORM_SALE_FEE_RATE))
-                            )
-                        )}
-                      </strong>
-                    </div>
+                    {(() => {
+                      const adminFee =
+                        order.platformFeeAoa ?? Math.round(order.subtotalAoa * PLATFORM_SALE_FEE_RATE);
+                      const sellerNet =
+                        order.sellerNetAoa ?? Math.max(0, order.subtotalAoa - adminFee);
+                      const affiliateShare = order.walletSettled
+                        ? Math.max(0, order.subtotalAoa - adminFee - sellerNet)
+                        : 0;
+                      return (
+                        <div className="text-xs text-[#475569] tabular-nums">
+                          Taxa Admin (10%):{' '}
+                          <strong className="text-[#0B4FD9]">{formatAoa(adminFee)}</strong> ·{' '}
+                          Lojista:{' '}
+                          <strong>{formatAoa(sellerNet)}</strong>
+                          {affiliateShare > 0 && (
+                            <>
+                              {' '}· Afiliado ({order.affiliateCode}):{' '}
+                              <strong className="text-emerald-700">{formatAoa(affiliateShare)}</strong>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -1036,31 +1236,34 @@ export function AdminPanel({
                     </span>
 
                     {order.status !== 'cancelled' && (
-                      <button
-                        type="button"
-                        disabled={Boolean(order.walletSettled) || settlingOrderId === order.id}
-                        onClick={() => handleSettleOrderWallets(order)}
-                        className={`px-3 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border ${
                           order.walletSettled
-                            ? 'bg-emerald-50 border border-emerald-200 text-emerald-800 cursor-default'
-                            : 'bg-[#0B4FD9] text-white hover:bg-[#083BA8] cursor-pointer'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            : 'bg-[#F5F8FF] border-[#D9E2F3] text-[#475569]'
                         }`}
                       >
-                        {order.walletSettled
-                          ? 'Creditado (90% / 10%)'
-                          : settlingOrderId === order.id
-                            ? 'A liquidar...'
-                            : 'Creditar 90% / 10%'}
-                      </button>
+                        {settlingOrderId === order.id ? (
+                          'A creditar carteiras...'
+                        ) : order.walletSettled ? (
+                          <>
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+                            <span>Carteiras Creditadas</span>
+                          </>
+                        ) : (
+                          'Crédito automático ao marcar Pago/Entregue'
+                        )}
+                      </span>
                     )}
 
                     <select
                       value={order.status}
+                      disabled={settlingOrderId === order.id}
                       aria-label={`Estado do pedido ${order.orderCode}`}
                       onChange={(e) =>
                         handleOrderStatusChange(order, e.target.value as OrderStatus)
                       }
-                      className="px-3 py-2 rounded-lg border border-[#D9E2F3] text-xs font-semibold bg-white focus:outline-none focus:border-[#0B4FD9]"
+                      className="px-3 py-2 rounded-lg border border-[#D9E2F3] text-xs font-semibold bg-white disabled:opacity-50 focus:outline-none focus:border-[#0B4FD9]"
                     >
                       {ALL_ORDER_STATUSES.map((st) => (
                         <option key={st} value={st}>
@@ -1452,9 +1655,14 @@ export function AdminPanel({
         </div>
       )}
 
-      {/* Users Management + Wallet Credit */}
+      {/* Users Management */}
       {section === 'users' && (
         <div className="bg-white border border-[#D9E2F3] rounded-xl overflow-hidden">
+          <div className="px-5 py-3.5 bg-[#F5F8FF] border-b border-[#D9E2F3] text-xs text-[#475569]">
+            As carteiras dos utilizadores são creditadas automaticamente quando os respetivos
+            pedidos são marcados como <strong className="text-[#0F1E3D]">Pago</strong> ou{' '}
+            <strong className="text-[#0F1E3D]">Entregue</strong> na aba Pedidos.
+          </div>
           {users.length === 0 ? (
             <div className="p-10 text-center text-sm text-[#475569]">
               Sem utilizadores registados.
@@ -1475,27 +1683,6 @@ export function AdminPanel({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="number"
-                        min={500}
-                        placeholder="Valor Kz"
-                        value={creditAmounts[u.uid] || ''}
-                        onChange={(e) =>
-                          setCreditAmounts((prev) => ({ ...prev, [u.uid]: e.target.value }))
-                        }
-                        className="w-28 px-2.5 py-2 rounded-lg border border-[#D9E2F3] text-xs tabular-nums focus:outline-none focus:border-[#0B4FD9]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleCreditSellerWallet(u)}
-                        className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
-                      >
-                        <PlusCircle className="w-3.5 h-3.5" />
-                        <span>Creditar Carteira</span>
-                      </button>
-                    </div>
-
                     <select
                       value={u.role}
                       aria-label={`Função de ${u.displayName}`}
@@ -1514,9 +1701,15 @@ export function AdminPanel({
         </div>
       )}
 
-      {/* Affiliate Links & Payout Crediting */}
+      {/* Affiliate Links Tracking */}
       {section === 'affiliates' && (
         <div className="bg-white border border-[#D9E2F3] rounded-xl overflow-hidden">
+          <div className="px-5 py-3.5 bg-[#F5F8FF] border-b border-[#D9E2F3] text-xs text-[#475569]">
+            As comissões dos afiliados são calculadas e creditadas automaticamente na carteira do
+            afiliado quando um pedido com o seu código é marcado como{' '}
+            <strong className="text-[#0F1E3D]">Pago</strong> ou{' '}
+            <strong className="text-[#0F1E3D]">Entregue</strong>.
+          </div>
           {affiliateLinks.length === 0 ? (
             <div className="p-10 text-center text-sm text-[#475569]">
               Ainda não existem links de afiliado gerados.
@@ -1534,22 +1727,14 @@ export function AdminPanel({
                     </div>
                     <div className="text-xs text-[#475569] tabular-nums">
                       Código: <span className="font-mono font-semibold">{link.affiliateCode}</span>{' '}
-                      · {link.clicks} cliques · {link.conversions} conversões ·{' '}
+                      · Comissão: {link.commissionRate}% · {link.clicks} cliques · {link.conversions}{' '}
+                      conversões ·{' '}
                       <strong className="text-[#0F1E3D]">{formatAoa(link.earningsAoa)}</strong>{' '}
                       creditados
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleCreditAffiliateConversion(link)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
-                    >
-                      <Award className="w-3.5 h-3.5" />
-                      <span>Creditar Venda (+{link.commissionRate}%)</span>
-                    </button>
-
                     <button
                       type="button"
                       onClick={() => handleDeleteAffiliateLink(link.id)}

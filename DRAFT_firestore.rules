@@ -687,12 +687,6 @@ service cloud.firestore {
             && !(existing().status in ['delivered', 'cancelled'])
             && incoming().status == 'cancelled'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
-          ) ||
-          (
-            ('sellerIds' in existing() && request.auth.uid in existing().sellerIds)
-            && !(existing().status in ['delivered', 'cancelled'])
-            && incoming().status in ['preparing', 'shipped', 'delivered']
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
           )
         );
       allow delete: if isAdmin();

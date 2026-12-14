@@ -30,7 +30,16 @@ import { SalesWorkspace } from './components/SalesWorkspace';
 import { SellerStudio } from './components/SellerStudio';
 import { WalletView } from './components/WalletView';
 import type { PromoBannerSlide } from './data/catalog';
-import { auth, db, googleProvider, handleFirestoreError, isAdminUser, OperationType } from './firebase';
+import {
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  isAdminUser,
+  isFirestoreOfflineError,
+  OperationType,
+  retryFirestoreRead,
+} from './firebase';
 import type {
   AbandonedCheckoutRecord,
   AccountVerificationRecord,
@@ -144,18 +153,22 @@ function AngolaMarketPlatform() {
     setLoadingProducts(true);
     try {
       const q = query(collection(db, 'products'), where('status', '==', 'active'), limit(50));
-      const snap = await getDocs(q);
+      const snap = await retryFirestoreRead(() => getDocs(q));
       const list: Product[] = snap.docs.map((d) => ({
         id: d.id,
         ...(d.data() as Omit<Product, 'id'>),
       }));
       setFirestoreProducts(list);
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'products');
+      if (isFirestoreOfflineError(err)) {
+        showToast('Sem ligação ao servidor para carregar o catálogo. Tenta atualizar a página.');
+      } else {
+        handleFirestoreError(err, OperationType.LIST, 'products');
+      }
     } finally {
       setLoadingProducts(false);
     }
-  }, []);
+  }, [showToast]);
 
   const loadPaymentConfig = useCallback(async () => {
     try {
@@ -204,7 +217,7 @@ function AngolaMarketPlatform() {
     const uid = currentUser.uid;
     try {
       const profileRef = doc(db, 'users', uid);
-      const profileSnap = await getDoc(profileRef);
+      const profileSnap = await retryFirestoreRead(() => getDoc(profileRef));
       if (profileSnap.exists()) {
         setProfile(profileSnap.data() as UserProfile);
       } else {
@@ -218,14 +231,14 @@ function AngolaMarketPlatform() {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        const createdSnap = await getDoc(profileRef);
+        const createdSnap = await retryFirestoreRead(() => getDoc(profileRef));
         if (createdSnap.exists()) {
           setProfile(createdSnap.data() as UserProfile);
         }
       }
 
       const privateRef = doc(db, 'users', uid, 'private', 'info');
-      const privateSnap = await getDoc(privateRef);
+      const privateSnap = await retryFirestoreRead(() => getDoc(privateRef));
       if (privateSnap.exists()) {
         setPrivateInfo(privateSnap.data() as UserPrivateInfo);
       } else if (currentUser.email) {
@@ -248,26 +261,28 @@ function AngolaMarketPlatform() {
         linksSnap,
         walletSnap,
         withdrawalsSnap,
-      ] = await Promise.all([
-        getDocs(query(collection(db, 'products'), where('sellerId', '==', uid), limit(50))),
-        getDocs(query(collection(db, 'orders'), where('buyerId', '==', uid), limit(50))),
-        getDocs(
-          query(collection(db, 'orders'), where('sellerIds', 'array-contains', uid), limit(50))
-        ),
-        getDocs(
-          query(
-            collection(db, 'abandonedCheckouts'),
-            where('sellerIds', 'array-contains', uid),
-            limit(50)
-          )
-        ),
-        getDocs(query(collection(db, 'users', uid, 'addresses'), limit(30))),
-        getDoc(doc(db, 'verifications', uid)),
-        getDocs(query(collection(db, 'coupons'), where('active', '==', true), limit(30))),
-        getDocs(query(collection(db, 'affiliateLinks'), where('affiliateUid', '==', uid), limit(50))),
-        getDoc(doc(db, 'wallets', uid)),
-        getDocs(query(collection(db, 'withdrawals'), where('uid', '==', uid), limit(50))),
-      ]);
+      ] = await retryFirestoreRead(() =>
+        Promise.all([
+          getDocs(query(collection(db, 'products'), where('sellerId', '==', uid), limit(50))),
+          getDocs(query(collection(db, 'orders'), where('buyerId', '==', uid), limit(50))),
+          getDocs(
+            query(collection(db, 'orders'), where('sellerIds', 'array-contains', uid), limit(50))
+          ),
+          getDocs(
+            query(
+              collection(db, 'abandonedCheckouts'),
+              where('sellerIds', 'array-contains', uid),
+              limit(50)
+            )
+          ),
+          getDocs(query(collection(db, 'users', uid, 'addresses'), limit(30))),
+          getDoc(doc(db, 'verifications', uid)),
+          getDocs(query(collection(db, 'coupons'), where('active', '==', true), limit(30))),
+          getDocs(query(collection(db, 'affiliateLinks'), where('affiliateUid', '==', uid), limit(50))),
+          getDoc(doc(db, 'wallets', uid)),
+          getDocs(query(collection(db, 'withdrawals'), where('uid', '==', uid), limit(50))),
+        ])
+      );
 
       setSellerProducts(
         sellerSnap.docs.map((d) => ({
@@ -342,9 +357,13 @@ function AngolaMarketPlatform() {
         }))
       );
     } catch (err) {
-      handleFirestoreError(err, OperationType.GET, `users/${uid}`);
+      if (isFirestoreOfflineError(err)) {
+        showToast('Ligação ao servidor instável ou offline. A tentar reconectar...');
+      } else {
+        handleFirestoreError(err, OperationType.GET, `users/${uid}`);
+      }
     }
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
     loadPublicProducts();

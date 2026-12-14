@@ -8,7 +8,6 @@ import {
   limit,
   query,
   serverTimestamp,
-  updateDoc,
   writeBatch,
   type Timestamp,
 } from 'firebase/firestore';
@@ -40,7 +39,6 @@ import type {
   AffiliateLinkRecord,
   OrderItemRecord,
   OrderRecord,
-  OrderStatus,
   Product,
   UserAddress,
   WalletRecord,
@@ -115,8 +113,6 @@ function toMonthKey(d: Date): string {
   return `${y}-${m}`;
 }
 
-const SELLER_FULFILLMENT_STATUSES: OrderStatus[] = ['preparing', 'shipped', 'delivered'];
-
 export function SalesWorkspace({
   mode,
   user,
@@ -136,7 +132,6 @@ export function SalesWorkspace({
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [orderItemsMap, setOrderItemsMap] = useState<Record<string, OrderItemRecord[]>>({});
   const [loadingItemsId, setLoadingItemsId] = useState<string | null>(null);
-  const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
 
   // Calendar & Sales Analytics Filter State (supports multi-day selection)
   const todayRef = useMemo(() => new Date(), []);
@@ -246,21 +241,6 @@ export function SalesWorkspace({
       handleFirestoreError(err, OperationType.LIST, `orders/${orderId}/items`);
     } finally {
       setLoadingItemsId(null);
-    }
-  };
-
-  const handleSellerStatusChange = async (order: OrderRecord, nextStatus: OrderStatus) => {
-    setUpdatingOrderId(order.id);
-    try {
-      await updateDoc(doc(db, 'orders', order.id), {
-        status: nextStatus,
-        updatedAt: serverTimestamp(),
-      });
-      await onRefreshSales();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `orders/${order.id}`);
-    } finally {
-      setUpdatingOrderId(null);
     }
   };
 
@@ -1161,17 +1141,26 @@ export function SalesWorkspace({
               Minhas Vendas ({sellerOrders.length})
             </h1>
             <p className="text-sm text-[#475569] mt-1">
-              Acompanha os pedidos feitos pelos compradores e atualiza o estado de preparação e
-              entrega.
+              Acompanha os pedidos feitos pelos compradores, consulta os artigos e verifica o estado
+              atualizado pela administração.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('seller-dashboard')}
-            className="self-start sm:self-auto px-4 py-2 rounded-lg border border-[#D9E2F3] bg-white text-xs font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
-          >
-            Voltar ao Painel
-          </button>
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={onRefreshSales}
+              className="px-4 py-2 rounded-lg border border-[#D9E2F3] bg-white text-xs font-semibold text-[#0B4FD9] hover:bg-[#EFF4FF] cursor-pointer"
+            >
+              Atualizar
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('seller-dashboard')}
+              className="px-4 py-2 rounded-lg border border-[#D9E2F3] bg-white text-xs font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
+            >
+              Voltar ao Painel
+            </button>
+          </div>
         </div>
 
         <div className="bg-white border border-[#D9E2F3] rounded-xl overflow-hidden">
@@ -1199,8 +1188,6 @@ export function SalesWorkspace({
                 const statusInfo = ORDER_STATUS_LABELS[order.status];
                 const isExpanded = expandedOrderId === order.id;
                 const items = orderItemsMap[order.id] || [];
-                const canSellerUpdate =
-                  order.status !== 'delivered' && order.status !== 'cancelled';
                 return (
                   <div key={order.id} className="p-5 sm:p-6 space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1255,34 +1242,9 @@ export function SalesWorkspace({
                         )}
                       </button>
 
-                      {canSellerUpdate && (
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs text-[#475569]">Atualizar envio:</span>
-                          <select
-                            disabled={updatingOrderId === order.id}
-                            value={
-                              SELLER_FULFILLMENT_STATUSES.includes(order.status)
-                                ? order.status
-                                : ''
-                            }
-                            onChange={(e) => {
-                              if (e.target.value) {
-                                handleSellerStatusChange(order, e.target.value as OrderStatus);
-                              }
-                            }}
-                            className="px-3 py-1.5 rounded-lg border border-[#D9E2F3] bg-white text-xs font-semibold text-[#0F1E3D] focus:outline-none focus:border-[#0B4FD9]"
-                          >
-                            <option value="" disabled>
-                              Selecionar estado...
-                            </option>
-                            {SELLER_FULFILLMENT_STATUSES.map((st) => (
-                              <option key={st} value={st}>
-                                {ORDER_STATUS_LABELS[st].label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
+                      <span className="text-xs text-[#64748B]">
+                        Estado atualizado exclusivamente pela administração
+                      </span>
                     </div>
 
                     {isExpanded && (
