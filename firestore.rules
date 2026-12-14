@@ -732,6 +732,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/products/$(incoming().productId))
+        && get(/databases/$(database)/documents/products/$(incoming().productId)).data.stock > 0
         && (
           get(/databases/$(database)/documents/products/$(incoming().productId)).data.get('affiliateMode', 'aberta') == 'aberta' ||
           get(/databases/$(database)/documents/products/$(incoming().productId)).data.sellerId == request.auth.uid

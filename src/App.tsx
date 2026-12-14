@@ -520,6 +520,10 @@ function AngolaMarketPlatform() {
       await handleSignIn();
       return null;
     }
+    if (Math.max(0, Math.floor(product.stock || 0)) <= 0) {
+      showToast('Produto esgotado: a afiliação fica restrita até novas unidades ficarem disponíveis.');
+      return null;
+    }
     if (product.affiliateMode === 'fechada' && product.sellerId !== user.uid) {
       showToast('Este produto tem afiliação fechada pelo produtor.');
       return null;

@@ -86,13 +86,14 @@ export function ProductDetailModal({
   const commissionAoa = Math.round((product.priceAoa * product.commissionRate) / 100);
   const isClosedAffiliate =
     product.affiliateMode === 'fechada' && product.sellerId !== user?.uid;
+  const isAffiliateRestricted = isOutOfStock || isClosedAffiliate;
   const conditionText = product.condition
     ? PRODUCT_CONDITION_LABELS[product.condition]
     : 'Novo (Lacrado / Sem uso)';
   const affModeInfo = AFFILIATE_MODE_LABELS[product.affiliateMode || 'aberta'];
 
   const handleCopyAffiliate = async () => {
-    if (isClosedAffiliate) return;
+    if (isAffiliateRestricted) return;
     setGenerating(true);
     try {
       const link = await onGenerateAffiliateLink(product);
@@ -389,7 +390,12 @@ export function ProductDetailModal({
 
                 <div className="flex items-center justify-between gap-3 pt-2">
                   <span className="text-xs text-[#475569] tabular-nums">
-                    {isClosedAffiliate ? (
+                    {isOutOfStock ? (
+                      <span className="inline-flex items-center gap-1 text-rose-700 font-semibold">
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>Afiliação restrita até reposição de stock</span>
+                      </span>
+                    ) : isClosedAffiliate ? (
                       <span className="inline-flex items-center gap-1 text-[#475569]">
                         <Lock className="w-3.5 h-3.5 text-[#0B2252]" />
                         <span>Afiliação fechada pelo produtor</span>
@@ -405,10 +411,15 @@ export function ProductDetailModal({
                   <button
                     type="button"
                     onClick={handleCopyAffiliate}
-                    disabled={generating || isClosedAffiliate}
+                    disabled={generating || isAffiliateRestricted}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#D9E2F3] bg-white text-xs font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap cursor-pointer min-h-[38px]"
                   >
-                    {isClosedAffiliate ? (
+                    {isOutOfStock ? (
+                      <>
+                        <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Afiliação Restrita</span>
+                      </>
+                    ) : isClosedAffiliate ? (
                       <>
                         <Lock className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Afiliação Fechada</span>
