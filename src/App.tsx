@@ -1415,6 +1415,9 @@ function AngolaMarketPlatform() {
             onPaymentConfigUpdated={loadPaymentConfig}
             onMarketplaceConfigUpdated={loadMarketplaceConfig}
             onDeliveryZonesUpdated={loadDeliveryZones}
+            onTestValuesReset={async () => {
+              if (user) await loadUserWorkspace(user);
+            }}
           />
         )}
       </main>

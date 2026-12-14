@@ -82,6 +82,7 @@ interface AdminPanelProps {
   onPaymentConfigUpdated?: () => Promise<void>;
   onMarketplaceConfigUpdated?: () => Promise<void>;
   onDeliveryZonesUpdated?: () => Promise<void>;
+  onTestValuesReset?: () => Promise<void>;
 }
 
 type AdminSection =
@@ -113,6 +114,7 @@ export function AdminPanel({
   onPaymentConfigUpdated,
   onMarketplaceConfigUpdated,
   onDeliveryZonesUpdated,
+  onTestValuesReset,
 }: AdminPanelProps) {
   const [section, setSection] = useState<AdminSection>('orders');
   const [loading, setLoading] = useState(false);
@@ -126,6 +128,8 @@ export function AdminPanel({
   const [deliveryZones, setDeliveryZones] = useState<DeliveryZone[]>([]);
   const [adminWallet, setAdminWallet] = useState<WalletRecord | null>(null);
   const [settlingOrderId, setSettlingOrderId] = useState<string | null>(null);
+  const [confirmingReset, setConfirmingReset] = useState(false);
+  const [resettingTestValues, setResettingTestValues] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [offlineError, setOfflineError] = useState<string | null>(null);
 
@@ -1030,6 +1034,114 @@ export function AdminPanel({
     }
   };
 
+  const handleResetTestValues = async () => {
+    if (!authorized || !user) return;
+    setResettingTestValues(true);
+    try {
+      // 1. Delete all test orders and their item subcollections
+      while (true) {
+        const ordersSnap = await getDocs(query(collection(db, 'orders'), limit(100)));
+        if (ordersSnap.empty) break;
+        for (const orderDoc of ordersSnap.docs) {
+          while (true) {
+            const itemsSnap = await getDocs(
+              query(collection(db, 'orders', orderDoc.id, 'items'), limit(100))
+            );
+            if (itemsSnap.empty) break;
+            await Promise.all(
+              itemsSnap.docs.map((itemDoc) =>
+                deleteDoc(doc(db, 'orders', orderDoc.id, 'items', itemDoc.id))
+              )
+            );
+          }
+          await deleteDoc(doc(db, 'orders', orderDoc.id));
+        }
+      }
+
+      // 2. Delete all test withdrawals
+      while (true) {
+        const wSnap = await getDocs(query(collection(db, 'withdrawals'), limit(100)));
+        if (wSnap.empty) break;
+        await Promise.all(wSnap.docs.map((d) => deleteDoc(doc(db, 'withdrawals', d.id))));
+      }
+
+      // 3. Delete all test abandoned checkouts
+      while (true) {
+        const abSnap = await getDocs(query(collection(db, 'abandonedCheckouts'), limit(100)));
+        if (abSnap.empty) break;
+        await Promise.all(abSnap.docs.map((d) => deleteDoc(doc(db, 'abandonedCheckouts', d.id))));
+      }
+
+      // 4. Zero all wallet balances across users and admin
+      const walletsSnap = await getDocs(query(collection(db, 'wallets'), limit(200)));
+      await Promise.all(
+        walletsSnap.docs.map((wDoc) =>
+          updateDoc(doc(db, 'wallets', wDoc.id), {
+            sellerBalanceAoa: 0,
+            affiliateBalanceAoa: 0,
+            platformFeesAoa: 0,
+            totalWithdrawnAoa: 0,
+            updatedAt: serverTimestamp(),
+          })
+        )
+      );
+
+      // 5. Zero all affiliate link metrics (clicks, conversions, earnings)
+      const linksSnap = await getDocs(query(collection(db, 'affiliateLinks'), limit(200)));
+      await Promise.all(
+        linksSnap.docs.map((lDoc) =>
+          updateDoc(doc(db, 'affiliateLinks', lDoc.id), {
+            clicks: 0,
+            conversions: 0,
+            earningsAoa: 0,
+            updatedAt: serverTimestamp(),
+          })
+        )
+      );
+
+      // 6. Zero product click counters while keeping catalog products intact
+      const prodsSnap = await getDocs(query(collection(db, 'products'), limit(200)));
+      const prodsWithClicks = prodsSnap.docs.filter(
+        (pDoc) => ((pDoc.data() as { clicks?: number }).clicks || 0) > 0
+      );
+      await Promise.all(
+        prodsWithClicks.map((pDoc) =>
+          updateDoc(doc(db, 'products', pDoc.id), {
+            clicks: 0,
+            updatedAt: serverTimestamp(),
+          })
+        )
+      );
+
+      setOrders([]);
+      setWithdrawals([]);
+      setAdminWallet((prev) =>
+        prev
+          ? {
+              ...prev,
+              sellerBalanceAoa: 0,
+              affiliateBalanceAoa: 0,
+              platformFeesAoa: 0,
+              totalWithdrawnAoa: 0,
+            }
+          : null
+      );
+      setAffiliateLinks((prev) =>
+        prev.map((l) => ({ ...l, clicks: 0, conversions: 0, earningsAoa: 0 }))
+      );
+      setProducts((prev) => prev.map((p) => ({ ...p, clicks: 0 })));
+      setConfirmingReset(false);
+
+      await onCatalogMutated();
+      await onTestValuesReset?.();
+      notify('Todos os valores de teste foram zerados com sucesso.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'admin_reset_test_values');
+    } finally {
+      setResettingTestValues(false);
+    }
+  };
+
   const validOrdersList = orders.filter((o) => o.status !== 'cancelled');
   const grossRevenue = validOrdersList.reduce((sum, o) => sum + o.totalAoa, 0);
   const totalSalesFeesAoa = validOrdersList.reduce(
@@ -1060,16 +1172,61 @@ export function AdminPanel({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={loadAdminData}
-          disabled={loading}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[#D9E2F3] bg-white text-xs font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer self-start sm:self-auto"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>{loading ? 'A atualizar...' : 'Atualizar Dados'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setConfirmingReset((prev) => !prev)}
+            disabled={loading || resettingTestValues}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Zerar Valores de Teste</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={loadAdminData}
+            disabled={loading || resettingTestValues}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[#D9E2F3] bg-white text-xs font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>{loading ? 'A atualizar...' : 'Atualizar Dados'}</span>
+          </button>
+        </div>
       </div>
+
+      {confirmingReset && (
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 px-5 py-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900">
+          <div className="space-y-1">
+            <div className="font-bold text-sm text-rose-950">
+              Confirmar limpeza dos valores de teste?
+            </div>
+            <p className="leading-relaxed">
+              Esta ação vai eliminar todos os pedidos, pedidos de saque e checkouts abandonados de
+              teste e zerar todas as carteiras, comissões de afiliados e contadores de cliques. Os
+              produtos, contas, cupões e zonas de entrega permanecem intactos.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setConfirmingReset(false)}
+              disabled={resettingTestValues}
+              className="px-3.5 py-2 rounded-lg border border-rose-200 bg-white text-xs font-semibold text-[#0F1E3D] hover:bg-rose-100/50 cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={handleResetTestValues}
+              disabled={resettingTestValues}
+              className="px-4 py-2 rounded-lg bg-rose-700 text-white text-xs font-semibold hover:bg-rose-800 disabled:opacity-50 cursor-pointer"
+            >
+              {resettingTestValues ? 'A zerar valores...' : 'Confirmar e Zerar Tudo'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {notice && (
         <div className="flex items-center gap-2 px-4 py-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900">
