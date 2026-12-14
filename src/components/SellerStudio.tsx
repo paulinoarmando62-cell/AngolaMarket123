@@ -46,6 +46,7 @@ import { ResolvedImage } from './ResolvedImage';
 interface SellerStudioProps {
   mode?: 'list' | 'form' | 'both';
   user: User | null;
+  canSell?: boolean;
   sellerProducts: Product[];
   addresses?: UserAddress[];
   editingProduct?: Product | null;
@@ -53,6 +54,7 @@ interface SellerStudioProps {
   onCancelEdit?: () => void;
   onGoToForm?: () => void;
   onGoToList?: () => void;
+  onGoToCatalog?: () => void;
   onRequireAuth: () => Promise<void>;
   onRefreshProducts: () => Promise<void>;
 }
@@ -77,6 +79,7 @@ const QUICK_VARIANT_PRESETS = [
 export function SellerStudio({
   mode = 'both',
   user,
+  canSell = true,
   sellerProducts,
   addresses = [],
   editingProduct = null,
@@ -84,6 +87,7 @@ export function SellerStudio({
   onCancelEdit,
   onGoToForm,
   onGoToList,
+  onGoToCatalog,
   onRequireAuth,
   onRefreshProducts,
 }: SellerStudioProps) {
@@ -1317,8 +1321,12 @@ export function SellerStudio({
                     </div>
                     <div className="text-xs text-[#475569] tabular-nums mt-0.5">
                       {formatAoa(item.priceAoa)} · Líquido c/ afiliado:{' '}
-                      <strong className="text-[#0F1E3D]">{formatAoa(netReceive)}</strong> · Stock:{' '}
-                      {item.stock}
+                      <strong className="text-[#0F1E3D]">{formatAoa(netReceive)}</strong> ·{' '}
+                      {item.stock <= 0 ? (
+                        <strong className="text-rose-700">Esgotado (0 un.)</strong>
+                      ) : (
+                        <>Stock: {item.stock}</>
+                      )}
                       {item.brand ? ` · ${item.brand}` : ''}
                       {typeof item.weightKg === 'number' && item.weightKg > 0
                         ? ` · ${item.weightKg} kg`
@@ -1396,7 +1404,28 @@ export function SellerStudio({
         )}
       </div>
 
-      {!user ? (
+      {!canSell ? (
+        <div className="bg-white border border-[#D9E2F3] rounded-xl p-10 text-center max-w-xl mx-auto space-y-4">
+          <Lock className="w-10 h-10 text-[#0B4FD9] mx-auto" strokeWidth={1.6} />
+          <h2 className="font-display text-xl font-bold text-[#0F1E3D]">
+            Publicação de produtos exclusiva à loja oficial
+          </h2>
+          <p className="text-sm text-[#475569] leading-relaxed">
+            De momento apenas a administração do AngolaMarket está a publicar e entregar produtos
+            para garantir o controlo das entregas em Luanda e Icolo e Bengo. Em breve esta opção
+            será aberta a todos os vendedores.
+          </p>
+          {onGoToCatalog && (
+            <button
+              type="button"
+              onClick={onGoToCatalog}
+              className="px-6 py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
+            >
+              Voltar ao Catálogo
+            </button>
+          )}
+        </div>
+      ) : !user ? (
         <div className="bg-white border border-[#D9E2F3] rounded-xl p-10 text-center max-w-xl mx-auto space-y-4">
           <Store className="w-10 h-10 text-[#0B4FD9] mx-auto" strokeWidth={1.6} />
           <h2 className="font-display text-xl font-bold text-[#0F1E3D]">

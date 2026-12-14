@@ -22,6 +22,7 @@ import {
   ChevronRight,
   ChevronUp,
   LayoutDashboard,
+  Lock,
   MapPin,
   MousePointerClick,
   PackagePlus,
@@ -48,6 +49,7 @@ import type {
 import {
   ANGOLA_PROVINCES,
   CATEGORY_LABELS,
+  DELIVERY_TIER_LABELS,
   formatAoa,
   ORDER_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
@@ -60,6 +62,7 @@ import { ProductMedia } from './ProductMedia';
 interface SalesWorkspaceProps {
   mode: 'dashboard' | 'sales' | 'addresses';
   user: User | null;
+  canSell?: boolean;
   sellerProducts: Product[];
   sellerOrders: OrderRecord[];
   abandonedCheckouts?: AbandonedCheckoutRecord[];
@@ -117,6 +120,7 @@ const SELLER_FULFILLMENT_STATUSES: OrderStatus[] = ['preparing', 'shipped', 'del
 export function SalesWorkspace({
   mode,
   user,
+  canSell = true,
   sellerProducts,
   sellerOrders,
   abandonedCheckouts = [],
@@ -151,6 +155,39 @@ export function SalesWorkspace({
   const [isDefault, setIsDefault] = useState(addresses.length === 0);
   const [savingAddr, setSavingAddr] = useState(false);
   const [addrNotice, setAddrNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  if (!canSell && mode !== 'addresses') {
+    return (
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+        <div className="max-w-xl mx-auto bg-white border border-[#D9E2F3] rounded-2xl p-8 text-center space-y-4">
+          <Lock className="w-10 h-10 text-[#0B4FD9] mx-auto" strokeWidth={1.6} />
+          <h1 className="font-display text-2xl font-bold text-[#0F1E3D]">
+            Vendas abertas apenas ao Administrador
+          </h1>
+          <p className="text-sm text-[#475569] leading-relaxed">
+            Nesta fase inicial apenas a administração do AngolaMarket publica produtos e gere
+            entregas. Em breve esta funcionalidade estará disponível para todos os vendedores.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => onNavigate('catalog')}
+              className="px-5 py-2.5 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
+            >
+              Ver Catálogo
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('affiliates')}
+              className="px-5 py-2.5 rounded-lg border border-[#D9E2F3] bg-white text-[#0F1E3D] text-sm font-semibold hover:bg-[#EFF4FF] transition-colors cursor-pointer"
+            >
+              Promover como Afiliado
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   if (!user) {
     const titleMap = {
@@ -1179,7 +1216,15 @@ export function SalesWorkspace({
                           <span className="text-xs text-[#475569]">({order.buyerPhone})</span>
                         </div>
                         <div className="text-xs text-[#475569] mt-0.5">
-                          {order.province} — {order.deliveryAddress} ·{' '}
+                          {order.province}
+                          {order.deliveryMunicipality && order.deliveryNeighborhood
+                            ? ` (${order.deliveryMunicipality} · ${order.deliveryNeighborhood}${
+                                order.deliveryTier
+                                  ? ` · ${DELIVERY_TIER_LABELS[order.deliveryTier].shortLabel}`
+                                  : ''
+                              })`
+                            : ''}{' '}
+                          — {order.deliveryAddress} ·{' '}
                           {PAYMENT_METHOD_LABELS[order.paymentMethod].name}
                         </div>
                       </div>

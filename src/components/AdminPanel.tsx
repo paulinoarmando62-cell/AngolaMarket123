@@ -18,7 +18,10 @@ import {
   CheckCircle2,
   CreditCard,
   Landmark,
+  Lock,
+  MapPin,
   PauseCircle,
+  Pencil,
   PlayCircle,
   PlusCircle,
   RefreshCw,
@@ -27,6 +30,8 @@ import {
   Star,
   TicketPercent,
   Trash2,
+  Truck,
+  Unlock,
   XCircle,
 } from 'lucide-react';
 import { ADMIN_EMAIL, db, handleFirestoreError, isAdminUser, OperationType } from '../firebase';
@@ -34,9 +39,12 @@ import type {
   AccountVerificationRecord,
   AffiliateLinkRecord,
   CouponRecord,
+  DeliveryProvince,
+  DeliveryZone,
   OrderItemRecord,
   OrderRecord,
   OrderStatus,
+  PlatformMarketplaceConfig,
   PlatformPaymentConfig,
   Product,
   UserProfile,
@@ -47,6 +55,8 @@ import type {
 } from '../types';
 import {
   CATEGORY_LABELS,
+  DELIVERY_PROVINCES,
+  DELIVERY_TIER_LABELS,
   formatAoa,
   ORDER_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
@@ -62,10 +72,13 @@ interface AdminPanelProps {
   onRequireAuth: () => Promise<void>;
   onCatalogMutated: () => Promise<void>;
   onPaymentConfigUpdated?: () => Promise<void>;
+  onMarketplaceConfigUpdated?: () => Promise<void>;
+  onDeliveryZonesUpdated?: () => Promise<void>;
 }
 
 type AdminSection =
   | 'orders'
+  | 'delivery'
   | 'products'
   | 'users'
   | 'affiliates'
@@ -90,6 +103,8 @@ export function AdminPanel({
   onRequireAuth,
   onCatalogMutated,
   onPaymentConfigUpdated,
+  onMarketplaceConfigUpdated,
+  onDeliveryZonesUpdated,
 }: AdminPanelProps) {
   const [section, setSection] = useState<AdminSection>('orders');
   const [loading, setLoading] = useState(false);
@@ -100,10 +115,24 @@ export function AdminPanel({
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>([]);
   const [verifications, setVerifications] = useState<AccountVerificationRecord[]>([]);
   const [coupons, setCoupons] = useState<CouponRecord[]>([]);
+  const [deliveryZones, setDeliveryZones] = useState<DeliveryZone[]>([]);
   const [adminWallet, setAdminWallet] = useState<WalletRecord | null>(null);
   const [settlingOrderId, setSettlingOrderId] = useState<string | null>(null);
   const [creditAmounts, setCreditAmounts] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Marketplace selling mode (adminOnlySelling = true by default)
+  const [adminOnlySelling, setAdminOnlySelling] = useState(true);
+  const [savingMarketplaceMode, setSavingMarketplaceMode] = useState(false);
+
+  // Delivery Zones form state
+  const [editingZoneId, setEditingZoneId] = useState<string | null>(null);
+  const [zoneProvince, setZoneProvince] = useState<DeliveryProvince>('Luanda');
+  const [zoneMunicipality, setZoneMunicipality] = useState('');
+  const [zoneNeighborhood, setZoneNeighborhood] = useState('');
+  const [zoneStopFeeAoa, setZoneStopFeeAoa] = useState('1500');
+  const [zoneHomeFeeAoa, setZoneHomeFeeAoa] = useState('2500');
+  const [savingZone, setSavingZone] = useState(false);
 
   // Platform payment coordinates state
   const [platformIban, setPlatformIban] = useState('');
@@ -142,8 +171,10 @@ export function AdminPanel({
         withdrawalsSnap,
         verificationsSnap,
         couponsSnap,
+        zonesSnap,
         adminWalletSnap,
         paymentSettingsSnap,
+        marketplaceSettingsSnap,
       ] = await Promise.all([
         getDocs(query(collection(db, 'orders'), limit(50))),
         getDocs(query(collection(db, 'products'), limit(50))),
@@ -152,8 +183,10 @@ export function AdminPanel({
         getDocs(query(collection(db, 'withdrawals'), limit(50))),
         getDocs(query(collection(db, 'verifications'), limit(50))),
         getDocs(query(collection(db, 'coupons'), limit(50))),
+        getDocs(query(collection(db, 'deliveryZones'), limit(200))),
         getDoc(doc(db, 'wallets', user.uid)),
         getDoc(doc(db, 'platformSettings', 'payments')),
+        getDoc(doc(db, 'platformSettings', 'marketplace')),
       ]);
 
       setOrders(
@@ -198,6 +231,18 @@ export function AdminPanel({
           ...(d.data() as Omit<CouponRecord, 'id'>),
         }))
       );
+      const parsedZones = zonesSnap.docs
+        .map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<DeliveryZone, 'id'>),
+        }))
+        .sort((a, b) =>
+          `${a.province}|${a.municipality}|${a.neighborhood}`.localeCompare(
+            `${b.province}|${b.municipality}|${b.neighborhood}`,
+            'pt'
+          )
+        );
+      setDeliveryZones(parsedZones);
       setAdminWallet(adminWalletSnap.exists() ? (adminWalletSnap.data() as WalletRecord) : null);
       if (paymentSettingsSnap.exists()) {
         const cfg = paymentSettingsSnap.data() as PlatformPaymentConfig;
@@ -206,6 +251,12 @@ export function AdminPanel({
         setPlatformMcxNumber(cfg.multicaixaExpressNumber || '');
         setPlatformRefEntity(cfg.referenceEntity || '');
         setPlatformRefCode(cfg.referenceCode || '');
+      }
+      if (marketplaceSettingsSnap.exists()) {
+        const mkt = marketplaceSettingsSnap.data() as PlatformMarketplaceConfig;
+        setAdminOnlySelling(Boolean(mkt.adminOnlySelling));
+      } else {
+        setAdminOnlySelling(true);
       }
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'admin_dashboard');
@@ -693,6 +744,112 @@ export function AdminPanel({
     }
   };
 
+  const handleToggleSellingMode = async (nextAdminOnly: boolean) => {
+    setSavingMarketplaceMode(true);
+    try {
+      await setDoc(doc(db, 'platformSettings', 'marketplace'), {
+        adminOnlySelling: nextAdminOnly,
+        updatedAt: serverTimestamp(),
+      });
+      setAdminOnlySelling(nextAdminOnly);
+      await onMarketplaceConfigUpdated?.();
+      notify(
+        nextAdminOnly
+          ? 'Modo restrito ativado: apenas o administrador pode publicar e vender produtos.'
+          : 'Modo aberto ativado: qualquer utilizador pode publicar e vender produtos na plataforma.'
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'platformSettings/marketplace');
+    } finally {
+      setSavingMarketplaceMode(false);
+    }
+  };
+
+  const resetZoneForm = () => {
+    setEditingZoneId(null);
+    setZoneProvince('Luanda');
+    setZoneMunicipality('');
+    setZoneNeighborhood('');
+    setZoneStopFeeAoa('1500');
+    setZoneHomeFeeAoa('2500');
+  };
+
+  const handleSaveDeliveryZone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanMunicipality = zoneMunicipality.trim().slice(0, 60);
+    const cleanNeighborhood = zoneNeighborhood.trim().slice(0, 80);
+    const stopFee = Math.max(0, Math.min(500000, Math.round(Number(zoneStopFeeAoa) || 0)));
+    const homeFee = Math.max(0, Math.min(500000, Math.round(Number(zoneHomeFeeAoa) || 0)));
+
+    if (cleanMunicipality.length < 2 || cleanNeighborhood.length < 2) {
+      notify('Preenche o nome do município e do bairro (mínimo 2 caracteres).');
+      return;
+    }
+
+    setSavingZone(true);
+    const zoneId = editingZoneId || sanitizeId(doc(collection(db, 'deliveryZones')).id);
+    try {
+      if (editingZoneId) {
+        await updateDoc(doc(db, 'deliveryZones', zoneId), {
+          province: zoneProvince,
+          municipality: cleanMunicipality,
+          neighborhood: cleanNeighborhood,
+          stopFeeAoa: stopFee,
+          homeFeeAoa: homeFee,
+          updatedAt: serverTimestamp(),
+        });
+        notify(`Zona ${cleanNeighborhood} (${cleanMunicipality}) atualizada.`);
+      } else {
+        await setDoc(doc(db, 'deliveryZones', zoneId), {
+          province: zoneProvince,
+          municipality: cleanMunicipality,
+          neighborhood: cleanNeighborhood,
+          stopFeeAoa: stopFee,
+          homeFeeAoa: homeFee,
+          active: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        notify(`Zona ${cleanNeighborhood} (${cleanMunicipality}) adicionada.`);
+      }
+      resetZoneForm();
+      await loadAdminData();
+      await onDeliveryZonesUpdated?.();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `deliveryZones/${zoneId}`);
+    } finally {
+      setSavingZone(false);
+    }
+  };
+
+  const handleToggleDeliveryZone = async (zone: DeliveryZone) => {
+    try {
+      await updateDoc(doc(db, 'deliveryZones', zone.id), {
+        active: !zone.active,
+        updatedAt: serverTimestamp(),
+      });
+      setDeliveryZones((prev) =>
+        prev.map((z) => (z.id === zone.id ? { ...z, active: !z.active } : z))
+      );
+      await onDeliveryZonesUpdated?.();
+      notify(`Zona ${zone.neighborhood} ${!zone.active ? 'ativada' : 'desativada'}.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `deliveryZones/${zone.id}`);
+    }
+  };
+
+  const handleDeleteDeliveryZone = async (zoneId: string) => {
+    try {
+      await deleteDoc(doc(db, 'deliveryZones', zoneId));
+      setDeliveryZones((prev) => prev.filter((z) => z.id !== zoneId));
+      if (editingZoneId === zoneId) resetZoneForm();
+      await onDeliveryZonesUpdated?.();
+      notify('Zona de entrega removida.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `deliveryZones/${zoneId}`);
+    }
+  };
+
   const validOrdersList = orders.filter((o) => o.status !== 'cancelled');
   const grossRevenue = validOrdersList.reduce((sum, o) => sum + o.totalAoa, 0);
   const totalSalesFeesAoa = validOrdersList.reduce(
@@ -787,6 +944,7 @@ export function AdminPanel({
         {(
           [
             ['orders', `Pedidos (${orders.length})`],
+            ['delivery', `Entregas (${deliveryZones.length})`],
             ['payments', 'Dados de Pagamento'],
             ['products', `Produtos (${products.length})`],
             ['users', `Utilizadores (${users.length})`],
@@ -837,7 +995,13 @@ export function AdminPanel({
                       <span className="text-xs text-[#475569]">({order.buyerPhone})</span>
                     </div>
                     <div className="text-xs text-[#475569]">
-                      {order.province} — {order.deliveryAddress}
+                      {order.province}
+                      {order.deliveryMunicipality ? ` › ${order.deliveryMunicipality}` : ''}
+                      {order.deliveryNeighborhood ? ` › ${order.deliveryNeighborhood}` : ''} —{' '}
+                      {order.deliveryAddress}
+                      {order.deliveryTier
+                        ? ` · (${DELIVERY_TIER_LABELS[order.deliveryTier].shortLabel})`
+                        : ''}
                     </div>
                     <div className="text-xs text-[#475569] tabular-nums">
                       {PAYMENT_METHOD_LABELS[order.paymentMethod].name} · Ref:{' '}
@@ -921,90 +1085,370 @@ export function AdminPanel({
         </div>
       )}
 
-      {/* Products Moderation */}
-      {section === 'products' && (
-        <div className="bg-white border border-[#D9E2F3] rounded-xl overflow-hidden">
-          {products.length === 0 ? (
-            <div className="p-10 text-center text-sm text-[#475569]">
-              Sem produtos publicados no momento.
-            </div>
-          ) : (
-            <div className="divide-y divide-[#D9E2F3]">
-              {products.map((product) => (
-                <div
-                  key={product.id}
-                  className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2 text-xs text-[#475569]">
-                      <span>{CATEGORY_LABELS[product.category]}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{product.sellerName}</span>
-                      <span aria-hidden="true">·</span>
-                      <span
-                        className={
-                          product.status === 'active'
-                            ? 'text-emerald-700 font-semibold'
-                            : 'text-amber-700 font-semibold'
-                        }
-                      >
-                        {product.status === 'active' ? 'Ativo' : 'Pausado'}
-                      </span>
-                    </div>
-                    <div className="text-sm font-semibold text-[#0F1E3D] truncate">
-                      {product.title}
-                    </div>
-                    <div className="text-xs text-[#475569] tabular-nums">
-                      {formatAoa(product.priceAoa)} · Stock: {product.stock} · Comissão:{' '}
-                      {product.commissionRate}%
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleFeatured(product)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold cursor-pointer ${
-                        product.featured
-                          ? 'border-[#0B4FD9] bg-[#EFF4FF] text-[#0B4FD9]'
-                          : 'border-[#D9E2F3] text-[#475569] hover:text-[#0F1E3D]'
-                      }`}
-                    >
-                      <Star className="w-3.5 h-3.5" />
-                      <span>{product.featured ? 'Em Destaque' : 'Destacar'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleToggleProductStatus(product)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#D9E2F3] text-xs font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
-                    >
-                      {product.status === 'active' ? (
-                        <>
-                          <PauseCircle className="w-3.5 h-3.5" />
-                          <span>Pausar</span>
-                        </>
-                      ) : (
-                        <>
-                          <PlayCircle className="w-3.5 h-3.5" />
-                          <span>Ativar</span>
-                        </>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteProduct(product.id)}
-                      aria-label={`Eliminar ${product.title}`}
-                      className="p-2 rounded-lg border border-[#D9E2F3] text-[#64748B] hover:text-rose-700 cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
+      {/* Delivery Municipalities & Neighborhoods Management */}
+      {section === 'delivery' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form
+            onSubmit={handleSaveDeliveryZone}
+            className="lg:col-span-5 bg-white border border-[#D9E2F3] rounded-xl p-5 sm:p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#EFF4FF]">
+              <div className="flex items-center gap-2">
+                <Truck className="w-5 h-5 text-[#0B4FD9]" />
+                <div>
+                  <h2 className="font-display text-base font-bold text-[#0F1E3D]">
+                    {editingZoneId ? 'Editar Bairro de Entrega' : 'Configurar Município e Bairro'}
+                  </h2>
+                  <p className="text-[11px] text-[#475569]">
+                    Define os 2 valores: entrega até à paragem do bairro e até à casa do cliente.
+                  </p>
                 </div>
-              ))}
+              </div>
+              {editingZoneId && (
+                <button
+                  type="button"
+                  onClick={resetZoneForm}
+                  className="text-xs font-semibold text-[#475569] hover:text-[#0F1E3D] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+              )}
             </div>
-          )}
+
+            <div>
+              <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">Província</label>
+              <select
+                value={zoneProvince}
+                onChange={(e) => setZoneProvince(e.target.value as DeliveryProvince)}
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] bg-white text-sm focus:outline-none focus:border-[#0B4FD9]"
+              >
+                {DELIVERY_PROVINCES.map((prov) => (
+                  <option key={prov} value={prov}>
+                    {prov}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
+                  Município
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={60}
+                  value={zoneMunicipality}
+                  onChange={(e) => setZoneMunicipality(e.target.value)}
+                  placeholder="Ex: Talatona, Viana, Catete..."
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] text-sm focus:outline-none focus:border-[#0B4FD9]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
+                  Bairro / Zona
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={80}
+                  value={zoneNeighborhood}
+                  onChange={(e) => setZoneNeighborhood(e.target.value)}
+                  placeholder="Ex: Benfica, Camama, Kilamba..."
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] text-sm focus:outline-none focus:border-[#0B4FD9]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="p-3.5 rounded-xl bg-[#F5F8FF] border border-[#D9E2F3]">
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
+                  Entrega até à Paragem (Kz)
+                </label>
+                <input
+                  type="number"
+                  required
+                  min={0}
+                  max={500000}
+                  value={zoneStopFeeAoa}
+                  onChange={(e) => setZoneStopFeeAoa(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#D9E2F3] bg-white text-sm tabular-nums focus:outline-none focus:border-[#0B4FD9]"
+                />
+                <span className="block text-[10px] text-[#64748B] mt-1">
+                  Paragem principal do bairro
+                </span>
+              </div>
+              <div className="p-3.5 rounded-xl bg-[#F5F8FF] border border-[#D9E2F3]">
+                <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
+                  Entrega até à Casa (Kz)
+                </label>
+                <input
+                  type="number"
+                  required
+                  min={0}
+                  max={500000}
+                  value={zoneHomeFeeAoa}
+                  onChange={(e) => setZoneHomeFeeAoa(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#D9E2F3] bg-white text-sm tabular-nums focus:outline-none focus:border-[#0B4FD9]"
+                />
+                <span className="block text-[10px] text-[#64748B] mt-1">
+                  Direto à porta do cliente
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingZone}
+              className="w-full py-3 rounded-lg bg-[#0B4FD9] text-white text-xs sm:text-sm font-semibold hover:bg-[#083BA8] disabled:opacity-50 transition-colors cursor-pointer min-h-[44px]"
+            >
+              {savingZone
+                ? 'A guardar zona...'
+                : editingZoneId
+                  ? 'Atualizar Município e Bairro'
+                  : 'Guardar Zona de Entrega'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 bg-white border border-[#D9E2F3] rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#D9E2F3] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <MapPin className="w-4 h-4 text-[#0B4FD9]" />
+                <h3 className="font-display text-base font-bold text-[#0F1E3D]">
+                  Municípios e Bairros Configurados ({deliveryZones.length})
+                </h3>
+              </div>
+              <span className="text-[11px] text-[#475569]">Luanda & Icolo e Bengo</span>
+            </div>
+
+            {deliveryZones.length === 0 ? (
+              <div className="p-8 text-center text-sm text-[#475569] space-y-2">
+                <p>Ainda não configuraste nenhum município ou bairro de entrega.</p>
+                <p className="text-xs text-[#64748B]">
+                  Adiciona municípios e bairros ao lado para que os clientes escolham entre
+                  entrega até à paragem ou até à casa no checkout.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-[#D9E2F3]">
+                {deliveryZones.map((zone) => (
+                  <div
+                    key={zone.id}
+                    className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold text-[#0B4FD9]">{zone.province}</span>
+                        <span className="text-[#94A3B8]">›</span>
+                        <span className="text-sm font-bold text-[#0F1E3D]">
+                          {zone.municipality}
+                        </span>
+                        <span className="text-[#94A3B8]">›</span>
+                        <span className="text-sm font-semibold text-[#334155]">
+                          {zone.neighborhood}
+                        </span>
+                        <span
+                          className={`text-[11px] font-semibold ${
+                            zone.active ? 'text-emerald-700' : 'text-amber-700'
+                          }`}
+                        >
+                          · {zone.active ? 'Ativa' : 'Inativa'}
+                        </span>
+                      </div>
+                      <div className="text-xs text-[#475569] tabular-nums">
+                        Paragem do bairro:{' '}
+                        <strong className="text-[#0F1E3D]">{formatAoa(zone.stopFeeAoa)}</strong> ·
+                        Casa do cliente:{' '}
+                        <strong className="text-[#0B4FD9]">{formatAoa(zone.homeFeeAoa)}</strong>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingZoneId(zone.id);
+                          setZoneProvince(zone.province);
+                          setZoneMunicipality(zone.municipality);
+                          setZoneNeighborhood(zone.neighborhood);
+                          setZoneStopFeeAoa(String(zone.stopFeeAoa));
+                          setZoneHomeFeeAoa(String(zone.homeFeeAoa));
+                        }}
+                        aria-label={`Editar ${zone.neighborhood}`}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#D9E2F3] text-xs font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Editar</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleDeliveryZone(zone)}
+                        className="px-3 py-1.5 rounded-lg border border-[#D9E2F3] text-xs font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
+                      >
+                        {zone.active ? 'Desativar' : 'Ativar'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteDeliveryZone(zone.id)}
+                        aria-label={`Eliminar ${zone.neighborhood}`}
+                        className="p-2 rounded-lg border border-[#D9E2F3] text-[#64748B] hover:text-rose-700 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Products Moderation & Marketplace Selling Gate */}
+      {section === 'products' && (
+        <div className="space-y-5">
+          {/* Admin-only vs Open Selling Control Card */}
+          <div className="bg-white border border-[#D9E2F3] rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1 max-w-2xl">
+              <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0B4FD9]">
+                {adminOnlySelling ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+                <span>
+                  Permissão para Vender Produtos:{' '}
+                  {adminOnlySelling ? 'Apenas Administrador' : 'Aberta a Todos'}
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm text-[#475569] leading-relaxed">
+                {adminOnlySelling
+                  ? 'De momento apenas a tua conta de administrador pode publicar e vender produtos na plataforma. Outros utilizadores continuam a poder comprar e promover como afiliados.'
+                  : 'Todos os utilizadores verificados podem cadastrar e vender os seus próprios produtos na plataforma.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={savingMarketplaceMode || adminOnlySelling}
+                onClick={() => handleToggleSellingMode(true)}
+                className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer min-h-[40px] ${
+                  adminOnlySelling
+                    ? 'bg-[#0B2252] text-white cursor-default'
+                    : 'border border-[#D9E2F3] bg-white text-[#0F1E3D] hover:bg-[#EFF4FF]'
+                }`}
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>Apenas Administrador</span>
+              </button>
+              <button
+                type="button"
+                disabled={savingMarketplaceMode || !adminOnlySelling}
+                onClick={() => handleToggleSellingMode(false)}
+                className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer min-h-[40px] ${
+                  !adminOnlySelling
+                    ? 'bg-[#0B4FD9] text-white cursor-default'
+                    : 'border border-[#D9E2F3] bg-white text-[#0F1E3D] hover:bg-[#EFF4FF]'
+                }`}
+              >
+                <Unlock className="w-3.5 h-3.5" />
+                <span>Abrir para Todos</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#D9E2F3] rounded-xl overflow-hidden">
+            {products.length === 0 ? (
+              <div className="p-10 text-center text-sm text-[#475569]">
+                Sem produtos publicados no momento.
+              </div>
+            ) : (
+              <div className="divide-y divide-[#D9E2F3]">
+                {products.map((product) => (
+                  <div
+                    key={product.id}
+                    className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#475569]">
+                        <span>{CATEGORY_LABELS[product.category]}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{product.sellerName}</span>
+                        <span aria-hidden="true">·</span>
+                        <span
+                          className={
+                            product.status === 'active'
+                              ? 'text-emerald-700 font-semibold'
+                              : 'text-amber-700 font-semibold'
+                          }
+                        >
+                          {product.status === 'active' ? 'Ativo' : 'Pausado'}
+                        </span>
+                        {product.stock <= 0 && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-rose-700 font-bold">Esgotado (0 un.)</span>
+                          </>
+                        )}
+                      </div>
+                      <div className="text-sm font-semibold text-[#0F1E3D] truncate">
+                        {product.title}
+                      </div>
+                      <div className="text-xs text-[#475569] tabular-nums">
+                        {formatAoa(product.priceAoa)} · Stock:{' '}
+                        <strong className={product.stock <= 0 ? 'text-rose-700' : 'text-[#0F1E3D]'}>
+                          {product.stock <= 0 ? 'Esgotado' : `${product.stock} un.`}
+                        </strong>{' '}
+                        · Comissão: {product.commissionRate}%
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleFeatured(product)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold cursor-pointer ${
+                          product.featured
+                            ? 'border-[#0B4FD9] bg-[#EFF4FF] text-[#0B4FD9]'
+                            : 'border-[#D9E2F3] text-[#475569] hover:text-[#0F1E3D]'
+                        }`}
+                      >
+                        <Star className="w-3.5 h-3.5" />
+                        <span>{product.featured ? 'Em Destaque' : 'Destacar'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleProductStatus(product)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#D9E2F3] text-xs font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
+                      >
+                        {product.status === 'active' ? (
+                          <>
+                            <PauseCircle className="w-3.5 h-3.5" />
+                            <span>Pausar</span>
+                          </>
+                        ) : (
+                          <>
+                            <PlayCircle className="w-3.5 h-3.5" />
+                            <span>Ativar</span>
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteProduct(product.id)}
+                        aria-label={`Eliminar ${product.title}`}
+                        className="p-2 rounded-lg border border-[#D9E2F3] text-[#64748B] hover:text-rose-700 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

@@ -47,6 +47,10 @@ export type UserRole = 'buyer' | 'seller' | 'affiliate';
 
 export type VerificationStatus = 'pending' | 'verified' | 'rejected';
 
+export type DeliveryTier = 'paragem' | 'casa';
+
+export type DeliveryProvince = 'Luanda' | 'Icolo e Bengo';
+
 export const VALIDATION_LIMITS = {
   idPattern: /^[a-zA-Z0-9_-]+$/,
   titleMin: 3,
@@ -200,6 +204,9 @@ export interface OrderRecord {
   buyerName: string;
   buyerPhone: string;
   province: string;
+  deliveryMunicipality?: string;
+  deliveryNeighborhood?: string;
+  deliveryTier?: DeliveryTier;
   deliveryAddress: string;
   paymentMethod: PaymentMethod;
   paymentReference?: string;
@@ -295,3 +302,21 @@ export interface PlatformPaymentConfig {
   referenceCode: string;
   updatedAt?: Timestamp;
 }
+
+export interface PlatformMarketplaceConfig {
+  adminOnlySelling: boolean;
+  updatedAt?: Timestamp;
+}
+
+export interface DeliveryZone {
+  id: string;
+  province: DeliveryProvince;
+  municipality: string;
+  neighborhood: string;
+  stopFeeAoa: number;
+  homeFeeAoa: number;
+  active: boolean;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+

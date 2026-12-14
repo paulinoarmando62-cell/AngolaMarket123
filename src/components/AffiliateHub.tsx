@@ -16,6 +16,7 @@ import { ProductMedia } from './ProductMedia';
 
 interface AffiliateHubProps {
   user: User | null;
+  canSell?: boolean;
   affiliateCode: string;
   products: Product[];
   links: AffiliateLinkRecord[];
@@ -29,6 +30,7 @@ interface AffiliateHubProps {
 
 export function AffiliateHub({
   user,
+  canSell = true,
   affiliateCode,
   products,
   links,
@@ -144,13 +146,15 @@ export function AffiliateHub({
           {products.length === 0 ? (
             <div className="py-4 text-xs text-[#475569] space-y-3">
               <p>Ainda não existem produtos publicados no catálogo para simular comissões.</p>
-              <button
-                type="button"
-                onClick={onOpenSeller}
-                className="px-4 py-2 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
-              >
-                Cadastrar Primeiro Produto
-              </button>
+              {canSell && (
+                <button
+                  type="button"
+                  onClick={onOpenSeller}
+                  className="px-4 py-2 rounded-lg bg-[#0B4FD9] text-white text-xs font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer"
+                >
+                  Cadastrar Primeiro Produto
+                </button>
+              )}
             </div>
           ) : (
             <div className="space-y-4">
@@ -273,10 +277,10 @@ export function AffiliateHub({
             <div className="bg-white border border-[#D9E2F3] rounded-xl p-8 text-center text-sm text-[#475569] space-y-3">
               <p>
                 {products.length === 0
-                  ? 'Sem produtos publicados no momento. Cadastra o primeiro artigo para ativar a vitrine de afiliados.'
+                  ? 'Sem produtos publicados no momento.'
                   : 'Nenhum produto encontrado com esses filtros.'}
               </p>
-              {products.length === 0 && (
+              {products.length === 0 && canSell && (
                 <button
                   type="button"
                   onClick={onOpenSeller}

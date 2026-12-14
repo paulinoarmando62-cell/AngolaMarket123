@@ -1,11 +1,32 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { collection, doc, serverTimestamp, writeBatch } from 'firebase/firestore';
-import { Check, CheckCircle2, Copy, Minus, Plus, ShoppingBag, Tag, Trash2, X } from 'lucide-react';
+import {
+  collection,
+  doc,
+  runTransaction,
+  serverTimestamp,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Copy,
+  Home,
+  MapPin,
+  Minus,
+  Plus,
+  ShoppingBag,
+  Tag,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   CartItem,
   CouponRecord,
+  DeliveryTier,
+  DeliveryZone,
   OrderRecord,
   PaymentMethod,
   PlatformPaymentConfig,
@@ -14,6 +35,7 @@ import type {
 import {
   calculateCouponDiscount,
   DELIVERY_PROVINCES,
+  DELIVERY_TIER_LABELS,
   formatAoa,
   PAYMENT_METHOD_LABELS,
   PLATFORM_SALE_FEE_RATE,
@@ -23,6 +45,13 @@ import {
 } from '../utils/format';
 import { ProductMedia } from './ProductMedia';
 
+class StockConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StockConflictError';
+  }
+}
+
 interface CartDrawerProps {
   open: boolean;
   items: CartItem[];
@@ -30,6 +59,7 @@ interface CartDrawerProps {
   privateInfo: UserPrivateInfo | null;
   coupons: CouponRecord[];
   paymentConfig?: PlatformPaymentConfig | null;
+  deliveryZones?: DeliveryZone[];
   initialReferralCode: string;
   initialCouponCode?: string;
   onClose: () => void;
@@ -38,6 +68,7 @@ interface CartDrawerProps {
   onClearCart: () => void;
   onRequireAuth: () => Promise<void>;
   onOrderCreated: (order: OrderRecord) => void;
+  onRefreshProducts?: () => Promise<void>;
   onAbandonedCheckout?: () => void;
 }
 
@@ -48,6 +79,7 @@ export function CartDrawer({
   privateInfo,
   coupons,
   paymentConfig,
+  deliveryZones = [],
   initialReferralCode,
   initialCouponCode = '',
   onClose,
@@ -56,6 +88,7 @@ export function CartDrawer({
   onClearCart,
   onRequireAuth,
   onOrderCreated,
+  onRefreshProducts,
   onAbandonedCheckout,
 }: CartDrawerProps) {
   const [step, setStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
@@ -68,6 +101,9 @@ export function CartDrawer({
       : 'Luanda'
   );
   const [deliveryAddress, setDeliveryAddress] = useState(privateInfo?.address || '');
+  const [selectedMunicipality, setSelectedMunicipality] = useState('');
+  const [selectedZoneId, setSelectedZoneId] = useState('');
+  const [deliveryTier, setDeliveryTier] = useState<DeliveryTier>('paragem');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('multicaixa_express');
   const [affiliateCode, setAffiliateCode] = useState(initialReferralCode);
   const [couponInput, setCouponInput] = useState('');
@@ -82,9 +118,70 @@ export function CartDrawer({
   const availableCoupons: CouponCandidate[] =
     coupons.length > 0 ? coupons.filter((c) => c.active) : STARTER_COUPONS;
 
+  const activeZones = useMemo(() => deliveryZones.filter((z) => z.active), [deliveryZones]);
+  const provinceZones = useMemo(
+    () => activeZones.filter((z) => z.province === province),
+    [activeZones, province]
+  );
+  const municipalities = useMemo(
+    () =>
+      Array.from(new Set(provinceZones.map((z) => z.municipality))).sort((a, b) =>
+        a.localeCompare(b, 'pt')
+      ),
+    [provinceZones]
+  );
+
+  useEffect(() => {
+    if (municipalities.length === 0) {
+      setSelectedMunicipality('');
+      return;
+    }
+    if (!municipalities.includes(selectedMunicipality)) {
+      setSelectedMunicipality(municipalities[0]);
+    }
+  }, [municipalities, selectedMunicipality]);
+
+  const neighborhoodZones = useMemo(
+    () =>
+      provinceZones
+        .filter((z) => z.municipality === selectedMunicipality)
+        .sort((a, b) => a.neighborhood.localeCompare(b.neighborhood, 'pt')),
+    [provinceZones, selectedMunicipality]
+  );
+
+  useEffect(() => {
+    if (neighborhoodZones.length === 0) {
+      setSelectedZoneId('');
+      return;
+    }
+    if (!neighborhoodZones.some((z) => z.id === selectedZoneId)) {
+      setSelectedZoneId(neighborhoodZones[0].id);
+    }
+  }, [neighborhoodZones, selectedZoneId]);
+
+  const selectedZone = useMemo(
+    () => neighborhoodZones.find((z) => z.id === selectedZoneId) || null,
+    [neighborhoodZones, selectedZoneId]
+  );
+
+  const hasStockIssue = items.some((item) => {
+    const availableStock = Math.max(0, Math.floor(item.product.stock || 0));
+    return availableStock <= 0 || item.quantity > availableStock;
+  });
+
   const subtotalAoa = items.reduce((sum, item) => sum + item.product.priceAoa * item.quantity, 0);
   const hasPhysical = items.some((i) => i.product.productType === 'fisico');
-  const shippingAoa = !hasPhysical ? 0 : subtotalAoa >= 150000 ? 0 : province === 'Luanda' ? 2500 : 3500;
+  const shippingAoa = !hasPhysical
+    ? 0
+    : selectedZone
+      ? deliveryTier === 'paragem'
+        ? selectedZone.stopFeeAoa
+        : selectedZone.homeFeeAoa
+      : subtotalAoa >= 150000
+        ? 0
+        : province === 'Luanda'
+          ? 2500
+          : 3500;
   const discountAoa = appliedCoupon ? calculateCouponDiscount(appliedCoupon, subtotalAoa) : 0;
   const totalAoa = Math.max(0, subtotalAoa + shippingAoa - discountAoa);
   const platformFeeAoa = Math.round(subtotalAoa * PLATFORM_SALE_FEE_RATE);
@@ -135,6 +232,12 @@ export function CartDrawer({
 
   const startCheckout = () => {
     setErrorMsg('');
+    if (hasStockIssue) {
+      setErrorMsg(
+        'Alguns artigos no carrinho estão esgotados ou ultrapassam as unidades disponíveis. Ajusta ou remove antes de continuar.'
+      );
+      return;
+    }
     if (user?.displayName && !buyerName) setBuyerName(user.displayName);
     if (privateInfo?.phone && !buyerPhone) setBuyerPhone(privateInfo.phone);
     if (
@@ -171,6 +274,13 @@ export function CartDrawer({
       return;
     }
 
+    if (hasStockIssue) {
+      setErrorMsg(
+        'Verifica as quantidades no carrinho: existem produtos esgotados ou acima do stock disponível.'
+      );
+      return;
+    }
+
     const cleanName = buyerName.trim().slice(0, 80);
     const cleanPhone = buyerPhone.trim().slice(0, 30);
     const cleanAddress = deliveryAddress.trim().slice(0, 240);
@@ -182,6 +292,10 @@ export function CartDrawer({
     }
     if (cleanPhone.length < 6) {
       setErrorMsg('Indica um número de telefone válido em Angola (ex: +244 923 000 000).');
+      return;
+    }
+    if (hasPhysical && provinceZones.length > 0 && !selectedZone) {
+      setErrorMsg('Seleciona o município, bairro e tipo de entrega para continuar.');
       return;
     }
     if (cleanAddress.length < 4) {
@@ -215,6 +329,15 @@ export function CartDrawer({
       new Set(items.map((i) => sanitizeId(i.product.sellerId)).filter(Boolean))
     ).slice(0, 20);
 
+    const zoneFields =
+      hasPhysical && selectedZone
+        ? {
+            deliveryMunicipality: selectedZone.municipality.trim().slice(0, 60),
+            deliveryNeighborhood: selectedZone.neighborhood.trim().slice(0, 80),
+            deliveryTier,
+          }
+        : {};
+
     const orderPayload = {
       orderCode,
       buyerId: user.uid,
@@ -222,6 +345,7 @@ export function CartDrawer({
       buyerName: cleanName,
       buyerPhone: cleanPhone,
       province,
+      ...zoneFields,
       deliveryAddress: cleanAddress,
       paymentMethod,
       paymentReference: paymentRef,
@@ -242,34 +366,77 @@ export function CartDrawer({
     };
 
     try {
-      const batch = writeBatch(db);
-      batch.set(doc(db, 'orders', orderId), orderPayload);
+      await runTransaction(db, async (tx) => {
+        // 1. Read every product document before performing any writes
+        const productRefs = items.map((item) =>
+          doc(db, 'products', sanitizeId(item.product.id))
+        );
+        const productSnaps = await Promise.all(productRefs.map((ref) => tx.get(ref)));
 
-      items.forEach((item, index) => {
-        const cleanProdId = sanitizeId(item.product.id);
-        const itemId = sanitizeId(`item_${index + 1}_${cleanProdId}`);
-        batch.set(doc(db, 'orders', orderId, 'items', itemId), {
-          orderId,
-          buyerId: user.uid,
-          sellerId: sanitizeId(item.product.sellerId),
-          productId: cleanProdId,
-          title: item.product.title.slice(0, 120),
-          productType: item.product.productType,
-          unitPriceAoa: item.product.priceAoa,
-          quantity: item.quantity,
-          lineTotalAoa: item.product.priceAoa * item.quantity,
-          createdAt: serverTimestamp(),
+        // 2. Validate availability and stock for each item
+        const nextStocks: number[] = [];
+        for (let i = 0; i < items.length; i += 1) {
+          const item = items[i];
+          const snap = productSnaps[i];
+          if (!snap.exists()) {
+            throw new StockConflictError(
+              `O artigo "${item.product.title}" já não se encontra disponível no catálogo.`
+            );
+          }
+          const data = snap.data() as { status?: string; stock?: number };
+          if (data.status !== 'active') {
+            throw new StockConflictError(
+              `O artigo "${item.product.title}" foi pausado ou removido de venda.`
+            );
+          }
+          const currentStock = Math.max(0, Math.floor(Number(data.stock || 0)));
+          if (currentStock <= 0) {
+            throw new StockConflictError(
+              `O artigo "${item.product.title}" esgotou. Remove-o do carrinho para continuar.`
+            );
+          }
+          if (item.quantity > currentStock) {
+            throw new StockConflictError(
+              `O artigo "${item.product.title}" tem apenas ${currentStock} unidade${
+                currentStock === 1 ? '' : 's'
+              } disponível${currentStock === 1 ? '' : 'eis'}. Reduz a quantidade no carrinho.`
+            );
+          }
+          nextStocks.push(Math.max(0, currentStock - Math.floor(item.quantity)));
+        }
+
+        // 3. Persist order, items, and atomic stock decrements
+        tx.set(doc(db, 'orders', orderId), orderPayload);
+
+        items.forEach((item, index) => {
+          const cleanProdId = sanitizeId(item.product.id);
+          const itemId = sanitizeId(`item_${index + 1}_${cleanProdId}`);
+          tx.set(doc(db, 'orders', orderId, 'items', itemId), {
+            orderId,
+            buyerId: user.uid,
+            sellerId: sanitizeId(item.product.sellerId),
+            productId: cleanProdId,
+            title: item.product.title.slice(0, 120),
+            productType: item.product.productType,
+            unitPriceAoa: item.product.priceAoa,
+            quantity: item.quantity,
+            lineTotalAoa: item.product.priceAoa * item.quantity,
+            createdAt: serverTimestamp(),
+          });
+
+          tx.update(productRefs[index], {
+            stock: nextStocks[index],
+            updatedAt: serverTimestamp(),
+          });
         });
+
+        if (abandonedCheckoutId) {
+          tx.update(doc(db, 'abandonedCheckouts', abandonedCheckoutId), {
+            status: 'recovered',
+            updatedAt: serverTimestamp(),
+          });
+        }
       });
-
-      if (abandonedCheckoutId) {
-        batch.update(doc(db, 'abandonedCheckouts', abandonedCheckoutId), {
-          status: 'recovered',
-          updatedAt: serverTimestamp(),
-        });
-      }
-
-      await batch.commit();
 
       const localConfirmed: OrderRecord = {
         id: orderId,
@@ -279,6 +446,7 @@ export function CartDrawer({
         buyerName: cleanName,
         buyerPhone: cleanPhone,
         province,
+        ...zoneFields,
         deliveryAddress: cleanAddress,
         paymentMethod,
         paymentReference: paymentRef,
@@ -305,7 +473,12 @@ export function CartDrawer({
       setAbandonedCheckoutId(null);
       setStep('confirmed');
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `orders/${orderId}`);
+      if (err instanceof StockConflictError) {
+        setErrorMsg(err.message);
+        await onRefreshProducts?.();
+      } else {
+        handleFirestoreError(err, OperationType.WRITE, `orders/${orderId}`);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -416,6 +589,17 @@ export function CartDrawer({
                     {PAYMENT_METHOD_LABELS[confirmedOrder.paymentMethod].name}
                   </span>
                 </div>
+                {confirmedOrder.deliveryMunicipality && confirmedOrder.deliveryNeighborhood && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[#475569]">Zona e Tipo de Entrega</span>
+                    <span className="font-semibold text-[#0F1E3D] text-right">
+                      {confirmedOrder.deliveryMunicipality} · {confirmedOrder.deliveryNeighborhood}
+                      {confirmedOrder.deliveryTier
+                        ? ` (${DELIVERY_TIER_LABELS[confirmedOrder.deliveryTier].shortLabel})`
+                        : ''}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between gap-2 items-center">
                   <span className="text-[#475569]">Referência / Dados</span>
                   <span className="font-mono text-xs font-semibold text-[#0F1E3D] text-right break-all">
@@ -527,7 +711,14 @@ export function CartDrawer({
 
               {hasPhysical && (
                 <div className="p-3.5 rounded-lg bg-[#EFF4FF] border border-[#D9E2F3] text-xs text-[#1E3A8A]">
-                  {subtotalAoa >= 150000 ? (
+                  {activeZones.length > 0 ? (
+                    <span>
+                      No passo seguinte seleciona o <strong>município</strong>, o{' '}
+                      <strong>bairro</strong> e se preferes{' '}
+                      <strong>entrega até à paragem</strong> ou{' '}
+                      <strong>até à casa do cliente</strong>.
+                    </span>
+                  ) : subtotalAoa >= 150000 ? (
                     <span>Entrega gratuita em Luanda e Icolo e Bengo desbloqueada.</span>
                   ) : (
                     <span>
@@ -539,58 +730,93 @@ export function CartDrawer({
                 </div>
               )}
 
-              {items.map(({ product, quantity }) => (
-                <div
-                  key={product.id}
-                  className="flex gap-4 p-3.5 rounded-xl border border-[#D9E2F3] bg-white"
-                >
-                  <ProductMedia
-                    product={product}
-                    className="w-20 h-20 rounded-lg shrink-0 overflow-hidden"
-                  />
-                  <div className="flex-1 min-w-0 flex flex-col justify-between">
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-[#0F1E3D] line-clamp-2">
-                        {product.title}
-                      </h3>
-                      <button
-                        type="button"
-                        onClick={() => onRemoveItem(product.id)}
-                        aria-label={`Remover ${product.title}`}
-                        className="text-[#64748B] hover:text-rose-700 p-1 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                    <div className="flex items-center justify-between mt-2">
-                      <div className="flex items-center border border-[#D9E2F3] rounded-md">
+              {hasStockIssue && (
+                <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    Um ou mais artigos estão esgotados ou ultrapassam o stock disponível. Ajusta as
+                    quantidades ou remove os artigos esgotados antes de avançar.
+                  </span>
+                </div>
+              )}
+
+              {items.map(({ product, quantity }) => {
+                const availableStock = Math.max(0, Math.floor(product.stock || 0));
+                const isItemOutOfStock = availableStock <= 0;
+                const exceedsStock = quantity > availableStock;
+                return (
+                  <div
+                    key={product.id}
+                    className={`flex gap-4 p-3.5 rounded-xl border bg-white ${
+                      isItemOutOfStock || exceedsStock ? 'border-rose-300' : 'border-[#D9E2F3]'
+                    }`}
+                  >
+                    <ProductMedia
+                      product={product}
+                      className="w-20 h-20 rounded-lg shrink-0 overflow-hidden"
+                    />
+                    <div className="flex-1 min-w-0 flex flex-col justify-between">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-semibold text-[#0F1E3D] line-clamp-2">
+                            {product.title}
+                          </h3>
+                          <div
+                            className={`text-[11px] font-semibold mt-0.5 tabular-nums ${
+                              isItemOutOfStock || exceedsStock
+                                ? 'text-rose-700'
+                                : availableStock <= 5
+                                  ? 'text-amber-700'
+                                  : 'text-[#475569]'
+                            }`}
+                          >
+                            {isItemOutOfStock
+                              ? 'Esgotado (0 un.)'
+                              : exceedsStock
+                                ? `Apenas ${availableStock} un. disponíveis`
+                                : `${availableStock} un. em stock`}
+                          </div>
+                        </div>
                         <button
                           type="button"
-                          onClick={() => onUpdateQty(product.id, -1)}
-                          aria-label="Reduzir quantidade"
-                          className="px-2 py-1 text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
+                          onClick={() => onRemoveItem(product.id)}
+                          aria-label={`Remover ${product.title}`}
+                          className="text-[#64748B] hover:text-rose-700 p-1 cursor-pointer"
                         >
-                          <Minus className="w-3 h-3" />
-                        </button>
-                        <span className="px-2.5 text-xs font-semibold tabular-nums">
-                          {quantity}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => onUpdateQty(product.id, 1)}
-                          aria-label="Aumentar quantidade"
-                          className="px-2 py-1 text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
-                        >
-                          <Plus className="w-3 h-3" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
-                      <span className="text-sm font-bold text-[#0F1E3D] tabular-nums">
-                        {formatAoa(product.priceAoa * quantity)}
-                      </span>
+                      <div className="flex items-center justify-between mt-2">
+                        <div className="flex items-center border border-[#D9E2F3] rounded-md">
+                          <button
+                            type="button"
+                            onClick={() => onUpdateQty(product.id, -1)}
+                            aria-label="Reduzir quantidade"
+                            className="px-2 py-1 text-[#0F1E3D] hover:bg-[#EFF4FF] cursor-pointer"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="px-2.5 text-xs font-semibold tabular-nums">
+                            {quantity}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={isItemOutOfStock || quantity >= availableStock}
+                            onClick={() => onUpdateQty(product.id, 1)}
+                            aria-label="Aumentar quantidade"
+                            className="px-2 py-1 text-[#0F1E3D] hover:bg-[#EFF4FF] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+                        <span className="text-sm font-bold text-[#0F1E3D] tabular-nums">
+                          {formatAoa(product.priceAoa * quantity)}
+                        </span>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
 
               {/* Coupon Input inside Cart */}
               <div className="p-3.5 rounded-xl border border-[#D9E2F3] bg-[#F5F8FF] space-y-2">
@@ -688,9 +914,96 @@ export function CartDrawer({
                 </div>
               </div>
 
+              {hasPhysical && provinceZones.length > 0 && (
+                <div className="p-4 rounded-xl bg-[#F5F8FF] border border-[#D9E2F3] space-y-3">
+                  <div className="text-xs font-bold text-[#0B4FD9]">
+                    Zona & Modalidade de Entrega ({province})
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
+                        Município
+                      </label>
+                      <select
+                        value={selectedMunicipality}
+                        onChange={(e) => setSelectedMunicipality(e.target.value)}
+                        className="w-full px-3 py-2.5 rounded-lg border border-[#D9E2F3] text-sm bg-white focus:outline-none focus:border-[#0B4FD9]"
+                      >
+                        {municipalities.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
+                        Bairro
+                      </label>
+                      <select
+                        value={selectedZoneId}
+                        onChange={(e) => setSelectedZoneId(e.target.value)}
+                        className="w-full px-3 py-2.5 rounded-lg border border-[#D9E2F3] text-sm bg-white focus:outline-none focus:border-[#0B4FD9]"
+                      >
+                        {neighborhoodZones.map((zone) => (
+                          <option key={zone.id} value={zone.id}>
+                            {zone.neighborhood}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {selectedZone && (
+                    <div className="space-y-2 pt-1">
+                      <div className="text-xs font-semibold text-[#0F1E3D]">
+                        Como queres receber neste bairro?
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {(['paragem', 'casa'] as DeliveryTier[]).map((tier) => {
+                          const info = DELIVERY_TIER_LABELS[tier];
+                          const fee =
+                            tier === 'paragem' ? selectedZone.stopFeeAoa : selectedZone.homeFeeAoa;
+                          const active = deliveryTier === tier;
+                          return (
+                            <button
+                              key={tier}
+                              type="button"
+                              onClick={() => setDeliveryTier(tier)}
+                              className={`text-left p-3 rounded-lg border transition-colors cursor-pointer ${
+                                active
+                                  ? 'border-[#0B4FD9] bg-white ring-1 ring-[#0B4FD9]'
+                                  : 'border-[#D9E2F3] bg-white hover:border-[#93C5FD]'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F1E3D]">
+                                  {tier === 'paragem' ? (
+                                    <MapPin className="w-3.5 h-3.5 text-[#0B4FD9]" />
+                                  ) : (
+                                    <Home className="w-3.5 h-3.5 text-[#0B4FD9]" />
+                                  )}
+                                  <span>{info.shortLabel}</span>
+                                </span>
+                                <span className="font-mono text-xs font-bold text-[#0B4FD9] tabular-nums">
+                                  {fee === 0 ? 'Grátis' : formatAoa(fee)}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-[#475569] mt-1">{info.title}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
-                  Endereço de Entrega / Ponto de Referência
+                  {deliveryTier === 'paragem' && hasPhysical && selectedZone
+                    ? 'Ponto de Referência / Paragem no Bairro'
+                    : 'Endereço de Entrega / Ponto de Referência'}
                 </label>
                 <input
                   type="text"
@@ -698,7 +1011,7 @@ export function CartDrawer({
                   maxLength={240}
                   value={deliveryAddress}
                   onChange={(e) => setDeliveryAddress(e.target.value)}
-                  placeholder="Ex: Talatona, Condomínio Girassol, Rua 4 ou Catete, Icolo e Bengo"
+                  placeholder="Ex: Talatona, Condomínio Girassol, Rua 4 ou Paragem do Mercado"
                   className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9E2F3] text-sm focus:outline-none focus:border-[#0B4FD9]"
                 />
               </div>
@@ -893,9 +1206,17 @@ export function CartDrawer({
                 <span>Subtotal</span>
                 <span className="tabular-nums">{formatAoa(subtotalAoa)}</span>
               </div>
-              <div className="flex justify-between text-[#475569]">
-                <span>Entrega ({province})</span>
-                <span className="tabular-nums">
+              <div className="flex justify-between text-[#475569] gap-2">
+                <span className="truncate">
+                  {!hasPhysical
+                    ? 'Entrega Digital'
+                    : selectedZone
+                      ? `Entrega (${selectedZone.municipality} · ${selectedZone.neighborhood} · ${
+                          DELIVERY_TIER_LABELS[deliveryTier].shortLabel
+                        })`
+                      : `Entrega (${province})`}
+                </span>
+                <span className="tabular-nums shrink-0">
                   {shippingAoa === 0 ? 'Grátis' : formatAoa(shippingAoa)}
                 </span>
               </div>
@@ -914,10 +1235,11 @@ export function CartDrawer({
             {step === 'cart' ? (
               <button
                 type="button"
+                disabled={hasStockIssue}
                 onClick={startCheckout}
-                className="w-full py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] transition-colors cursor-pointer min-h-[44px]"
+                className="w-full py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] disabled:bg-slate-200 disabled:text-slate-600 disabled:cursor-not-allowed transition-colors cursor-pointer min-h-[44px]"
               >
-                Avançar para Pagamento
+                {hasStockIssue ? 'Ajusta o stock para avançar' : 'Avançar para Pagamento'}
               </button>
             ) : (
               <div className="flex gap-3">
@@ -931,8 +1253,8 @@ export function CartDrawer({
                 <button
                   type="submit"
                   form="checkout-form"
-                  disabled={submitting}
-                  className="flex-1 py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] disabled:opacity-50 transition-colors cursor-pointer min-h-[44px]"
+                  disabled={submitting || hasStockIssue}
+                  className="flex-1 py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer min-h-[44px]"
                 >
                   {submitting
                     ? 'A processar pedido...'

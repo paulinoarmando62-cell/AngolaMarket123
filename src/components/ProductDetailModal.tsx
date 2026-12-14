@@ -54,12 +54,19 @@ export function ProductDetailModal({
     count: 0,
   });
 
+  const availableStock = product ? Math.max(0, Math.floor(product.stock || 0)) : 0;
+  const maxQty = product
+    ? product.productType === 'digital'
+      ? Math.min(5, availableStock)
+      : Math.min(20, availableStock)
+    : 0;
+
   useEffect(() => {
     setActivePhotoIndex(0);
-    setQuantity(1);
+    setQuantity(availableStock > 0 ? 1 : 0);
     setSelectedVariant(product?.variants?.[0] || '');
     setReviewStats({ average: 0, count: 0 });
-  }, [product?.id, product?.variants]);
+  }, [product?.id, product?.variants, availableStock]);
 
   const handleStatsChange = useCallback((stats: { average: number; count: number }) => {
     setReviewStats(stats);
@@ -67,6 +74,7 @@ export function ProductDetailModal({
 
   if (!product) return null;
 
+  const isOutOfStock = availableStock <= 0;
   const gallery =
     product.imageUrls && product.imageUrls.length > 0
       ? product.imageUrls.slice(0, 3)
@@ -76,7 +84,6 @@ export function ProductDetailModal({
   const activeUrl = gallery[activePhotoIndex] || gallery[0];
 
   const commissionAoa = Math.round((product.priceAoa * product.commissionRate) / 100);
-  const maxQty = product.productType === 'digital' ? 5 : Math.max(1, Math.min(20, product.stock));
   const isClosedAffiliate =
     product.affiliateMode === 'fechada' && product.sellerId !== user?.uid;
   const conditionText = product.condition
@@ -138,11 +145,22 @@ export function ProductDetailModal({
         <div className="flex-1 overflow-y-auto">
           <div className="grid grid-cols-1 md:grid-cols-2">
             <div className="bg-[#EFF4FF] p-6 flex flex-col items-center justify-center gap-3">
-              <ProductMedia
-                product={product}
-                overrideUrl={activeUrl}
-                className="w-full aspect-[4/3] rounded-xl overflow-hidden"
-              />
+              <div className="relative w-full">
+                <ProductMedia
+                  product={product}
+                  overrideUrl={activeUrl}
+                  className={`w-full aspect-[4/3] rounded-xl overflow-hidden ${
+                    isOutOfStock ? 'grayscale-[40%] opacity-80' : ''
+                  }`}
+                />
+                {isOutOfStock && (
+                  <div className="absolute inset-0 bg-[#0B2252]/45 rounded-xl flex items-center justify-center">
+                    <span className="px-4 py-2 rounded-lg bg-[#0B2252] border border-white/25 text-white text-sm font-bold uppercase tracking-wider shadow-lg">
+                      Esgotado
+                    </span>
+                  </div>
+                )}
+              </div>
               {gallery.length > 1 && (
                 <div className="grid grid-cols-3 gap-2.5 w-full">
                   {gallery.map((url, idx) => (
@@ -194,7 +212,7 @@ export function ProductDetailModal({
                   </span>
                 </a>
 
-                <div className="mt-4 flex items-baseline gap-3">
+                <div className="mt-4 flex flex-wrap items-baseline gap-3">
                   <span className="text-3xl font-bold text-[#0F1E3D] tabular-nums">
                     {formatAoa(product.priceAoa)}
                   </span>
@@ -203,6 +221,21 @@ export function ProductDetailModal({
                       {formatAoa(product.compareAtPriceAoa)}
                     </span>
                   )}
+                  <span
+                    className={`ml-auto text-xs font-bold px-2.5 py-1 rounded-md border tabular-nums ${
+                      isOutOfStock
+                        ? 'bg-rose-50 border-rose-200 text-rose-800'
+                        : availableStock <= 5
+                          ? 'bg-amber-50 border-amber-200 text-amber-800'
+                          : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    }`}
+                  >
+                    {isOutOfStock
+                      ? 'Esgotado (0 un.)'
+                      : `${availableStock} unidade${availableStock === 1 ? '' : 's'} disponíve${
+                          availableStock === 1 ? 'l' : 'is'
+                        }`}
+                  </span>
                 </div>
 
                 <p className="mt-4 text-sm text-[#475569] leading-relaxed">{product.description}</p>
@@ -295,22 +328,41 @@ export function ProductDetailModal({
               </div>
 
               <div className="space-y-3 pt-4 border-t border-[#D9E2F3]">
+                {isOutOfStock ? (
+                  <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold text-center">
+                    Este produto esgotou de momento (0 unidades disponíveis).
+                  </div>
+                ) : (
+                  <div className="text-xs text-[#475569] tabular-nums">
+                    Disponibilidade imediata:{' '}
+                    <strong className="text-[#0F1E3D]">
+                      {availableStock} unidade{availableStock === 1 ? '' : 's'}
+                    </strong>
+                    {maxQty < availableStock
+                      ? ` (máximo de ${maxQty} por encomenda)`
+                      : ''}
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-4">
                   <div className="flex items-center border border-[#D9E2F3] rounded-lg bg-[#F5F8FF]">
                     <button
                       type="button"
+                      disabled={isOutOfStock || quantity <= 1}
                       onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                       aria-label="Diminuir quantidade"
-                      className="p-2.5 text-[#0F1E3D] hover:bg-[#EFF4FF] rounded-l-lg cursor-pointer"
+                      className="p-2.5 text-[#0F1E3D] hover:bg-[#EFF4FF] disabled:opacity-40 disabled:cursor-not-allowed rounded-l-lg cursor-pointer"
                     >
                       <Minus className="w-4 h-4" />
                     </button>
-                    <span className="px-4 text-sm font-semibold tabular-nums">{quantity}</span>
+                    <span className="px-4 text-sm font-semibold tabular-nums">
+                      {isOutOfStock ? 0 : quantity}
+                    </span>
                     <button
                       type="button"
+                      disabled={isOutOfStock || quantity >= maxQty}
                       onClick={() => setQuantity((q) => Math.min(maxQty, q + 1))}
                       aria-label="Aumentar quantidade"
-                      className="p-2.5 text-[#0F1E3D] hover:bg-[#EFF4FF] rounded-r-lg cursor-pointer"
+                      className="p-2.5 text-[#0F1E3D] hover:bg-[#EFF4FF] disabled:opacity-40 disabled:cursor-not-allowed rounded-r-lg cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
                     </button>
@@ -319,14 +371,19 @@ export function ProductDetailModal({
                   <button
                     type="button"
                     onClick={() => {
-                      onAddToCart(product, quantity);
+                      if (isOutOfStock || quantity <= 0) return;
+                      onAddToCart(product, Math.min(quantity, availableStock));
                       onClose();
                     }}
-                    disabled={product.stock <= 0}
-                    className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] disabled:opacity-40 transition-colors whitespace-nowrap cursor-pointer min-h-[44px]"
+                    disabled={isOutOfStock}
+                    className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#0B4FD9] text-white text-sm font-semibold hover:bg-[#083BA8] disabled:bg-slate-200 disabled:text-slate-600 disabled:cursor-not-allowed transition-colors whitespace-nowrap cursor-pointer min-h-[44px]"
                   >
                     <ShoppingBag className="w-4 h-4" aria-hidden="true" />
-                    <span>Comprar · {formatAoa(product.priceAoa * quantity)}</span>
+                    <span>
+                      {isOutOfStock
+                        ? 'Produto Esgotado'
+                        : `Comprar · ${formatAoa(product.priceAoa * quantity)}`}
+                    </span>
                   </button>
                 </div>
 

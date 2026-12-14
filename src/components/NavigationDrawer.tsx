@@ -48,6 +48,7 @@ interface NavigationDrawerProps {
   user: User | null;
   profile: UserProfile | null;
   adminAuthorized: boolean;
+  canSell?: boolean;
   logoUrl: string;
   onClose: () => void;
   onNavigate: (route: AppRoute) => void;
@@ -63,6 +64,7 @@ export function NavigationDrawer({
   user,
   profile,
   adminAuthorized,
+  canSell = true,
   logoUrl,
   onClose,
   onNavigate,
@@ -153,99 +155,103 @@ export function NavigationDrawer({
 
           <div className="h-px bg-[#D9E2F3] my-2" />
 
-          {/* 1. VENDAS */}
-          <div className="rounded-xl border border-[#EBF1FC] overflow-hidden">
-            <button
-              type="button"
-              onClick={() => toggleSection('vendas')}
-              className="w-full flex items-center justify-between px-3.5 py-3 text-sm font-bold text-[#0F1E3D] hover:bg-[#F5F8FF] cursor-pointer min-h-[44px]"
-            >
-              <span className="flex items-center gap-3">
-                <LayoutDashboard className="w-4 h-4 text-[#0B4FD9]" aria-hidden="true" />
-                <span>Vendas</span>
-              </span>
-              <ChevronDown
-                className={`w-4 h-4 text-[#64748B] transition-transform ${
-                  openSections.vendas ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-            {openSections.vendas && (
-              <div className="px-2 pb-2 space-y-0.5">
+          {canSell && (
+            <>
+              {/* 1. VENDAS */}
+              <div className="rounded-xl border border-[#EBF1FC] overflow-hidden">
                 <button
                   type="button"
-                  onClick={() => handleGo('seller-dashboard')}
-                  className={subItemClass('seller-dashboard')}
+                  onClick={() => toggleSection('vendas')}
+                  className="w-full flex items-center justify-between px-3.5 py-3 text-sm font-bold text-[#0F1E3D] hover:bg-[#F5F8FF] cursor-pointer min-h-[44px]"
                 >
-                  <LayoutDashboard className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>Painel do vendedor</span>
+                  <span className="flex items-center gap-3">
+                    <LayoutDashboard className="w-4 h-4 text-[#0B4FD9]" aria-hidden="true" />
+                    <span>Vendas</span>
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-[#64748B] transition-transform ${
+                      openSections.vendas ? 'rotate-180' : ''
+                    }`}
+                  />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleGo('seller-sales')}
-                  className={subItemClass('seller-sales')}
-                >
-                  <Receipt className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>Minhas vendas</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleGo('addresses')}
-                  className={subItemClass('addresses')}
-                >
-                  <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>Meus endereços</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleGo('wallet')}
-                  className={subItemClass('wallet')}
-                >
-                  <ArrowLeftRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>Transações (saques)</span>
-                </button>
+                {openSections.vendas && (
+                  <div className="px-2 pb-2 space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => handleGo('seller-dashboard')}
+                      className={subItemClass('seller-dashboard')}
+                    >
+                      <LayoutDashboard className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>Painel do vendedor</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleGo('seller-sales')}
+                      className={subItemClass('seller-sales')}
+                    >
+                      <Receipt className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>Minhas vendas</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleGo('addresses')}
+                      className={subItemClass('addresses')}
+                    >
+                      <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>Meus endereços</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleGo('wallet')}
+                      className={subItemClass('wallet')}
+                    >
+                      <ArrowLeftRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>Transações (saques)</span>
+                    </button>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
 
-          {/* 2. PRODUTOS */}
-          <div className="rounded-xl border border-[#EBF1FC] overflow-hidden">
-            <button
-              type="button"
-              onClick={() => toggleSection('produtos')}
-              className="w-full flex items-center justify-between px-3.5 py-3 text-sm font-bold text-[#0F1E3D] hover:bg-[#F5F8FF] cursor-pointer min-h-[44px]"
-            >
-              <span className="flex items-center gap-3">
-                <Package className="w-4 h-4 text-[#0B4FD9]" aria-hidden="true" />
-                <span>Produtos</span>
-              </span>
-              <ChevronDown
-                className={`w-4 h-4 text-[#64748B] transition-transform ${
-                  openSections.produtos ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-            {openSections.produtos && (
-              <div className="px-2 pb-2 space-y-0.5">
+              {/* 2. PRODUTOS */}
+              <div className="rounded-xl border border-[#EBF1FC] overflow-hidden">
                 <button
                   type="button"
-                  onClick={() => handleGo('my-products')}
-                  className={subItemClass('my-products')}
+                  onClick={() => toggleSection('produtos')}
+                  className="w-full flex items-center justify-between px-3.5 py-3 text-sm font-bold text-[#0F1E3D] hover:bg-[#F5F8FF] cursor-pointer min-h-[44px]"
                 >
-                  <Package className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>Meus produtos</span>
+                  <span className="flex items-center gap-3">
+                    <Package className="w-4 h-4 text-[#0B4FD9]" aria-hidden="true" />
+                    <span>Produtos</span>
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-[#64748B] transition-transform ${
+                      openSections.produtos ? 'rotate-180' : ''
+                    }`}
+                  />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleGo('add-product')}
-                  className={subItemClass('add-product')}
-                >
-                  <PackagePlus className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>Cadastrar produtos</span>
-                </button>
+                {openSections.produtos && (
+                  <div className="px-2 pb-2 space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => handleGo('my-products')}
+                      className={subItemClass('my-products')}
+                    >
+                      <Package className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>Meus produtos</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleGo('add-product')}
+                      className={subItemClass('add-product')}
+                    >
+                      <PackagePlus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>Cadastrar produtos</span>
+                    </button>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            </>
+          )}
 
           {/* 3. PARA AFILIADOS */}
           <button

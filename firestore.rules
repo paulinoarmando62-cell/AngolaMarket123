@@ -221,6 +221,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'orderCode', 'buyerId', 'sellerIds', 'buyerName', 'buyerPhone', 'province',
+          'deliveryMunicipality', 'deliveryNeighborhood', 'deliveryTier',
           'deliveryAddress', 'paymentMethod', 'paymentReference', 'status',
           'subtotalAoa', 'shippingAoa', 'discountAoa', 'couponCode', 'totalAoa',
           'platformFeeAoa', 'sellerNetAoa', 'walletSettled', 'itemsCount',
@@ -233,6 +234,9 @@ service cloud.firestore {
         && data.buyerName is string && data.buyerName.size() >= 2 && data.buyerName.size() <= 80
         && data.buyerPhone is string && data.buyerPhone.size() >= 6 && data.buyerPhone.size() <= 30
         && data.province is string && data.province.size() >= 2 && data.province.size() <= 60
+        && (!('deliveryMunicipality' in data) || (data.deliveryMunicipality is string && data.deliveryMunicipality.size() <= 60))
+        && (!('deliveryNeighborhood' in data) || (data.deliveryNeighborhood is string && data.deliveryNeighborhood.size() <= 80))
+        && (!('deliveryTier' in data) || data.deliveryTier in ['paragem', 'casa'])
         && data.deliveryAddress is string && data.deliveryAddress.size() >= 4 && data.deliveryAddress.size() <= 240
         && data.paymentMethod in ['multicaixa_express', 'transferencia', 'paypay', 'referencia', 'entrega']
         && (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 120))
@@ -393,6 +397,30 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidPlatformMarketplaceConfig(data) {
+      return data.keys().hasAll(['adminOnlySelling', 'updatedAt'])
+        && data.keys().hasOnly(['adminOnlySelling', 'updatedAt'])
+        && data.adminOnlySelling is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDeliveryZone(data) {
+      return data.keys().hasAll([
+          'province', 'municipality', 'neighborhood', 'stopFeeAoa', 'homeFeeAoa', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'province', 'municipality', 'neighborhood', 'stopFeeAoa', 'homeFeeAoa', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.province in ['Luanda', 'Icolo e Bengo']
+        && data.municipality is string && data.municipality.size() >= 2 && data.municipality.size() <= 60
+        && data.neighborhood is string && data.neighborhood.size() >= 2 && data.neighborhood.size() <= 80
+        && data.stopFeeAoa is number && data.stopFeeAoa >= 0 && data.stopFeeAoa <= 500000
+        && data.homeFeeAoa is number && data.homeFeeAoa >= 0 && data.homeFeeAoa <= 500000
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // Health check document (read-only public probe)
@@ -537,7 +565,14 @@ service cloud.firestore {
         && incoming().sellerId == request.auth.uid
         && (!('clicks' in incoming()) || incoming().clicks == 0)
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            exists(/databases/$(database)/documents/platformSettings/marketplace)
+            && get(/databases/$(database)/documents/platformSettings/marketplace).data.adminOnlySelling == false
+          )
+        );
       allow update: if isVerifiedUser()
         && isValidId(productId)
         && isValidProduct(incoming())
@@ -561,6 +596,13 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['clicks', 'updatedAt'])
             && incoming().clicks is int
             && incoming().clicks == (('clicks' in existing() ? existing().clicks : 0) + 1)
+          ) ||
+          (
+            existing().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt'])
+            && incoming().stock is int
+            && incoming().stock >= 0
+            && incoming().stock < existing().stock
           )
         );
       allow delete: if isVerifiedUser()
@@ -817,19 +859,42 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Platform Payment Settings (readable by customers on checkout; writable only by admin)
+    // Platform Settings (payments & marketplace selling mode)
     match /platformSettings/{settingId} {
-      allow get: if isValidId(settingId) && (settingId == 'payments' || isAdmin());
+      allow get: if isValidId(settingId) && (settingId in ['payments', 'marketplace'] || isAdmin());
       allow list: if isAdmin();
       allow create: if isAdmin()
         && isValidId(settingId)
-        && isValidPlatformPaymentConfig(incoming())
+        && (
+          (settingId == 'payments' && isValidPlatformPaymentConfig(incoming())) ||
+          (settingId == 'marketplace' && isValidPlatformMarketplaceConfig(incoming()))
+        )
         && incoming().updatedAt == request.time;
       allow update: if isAdmin()
         && isValidId(settingId)
-        && isValidPlatformPaymentConfig(incoming())
+        && (
+          (settingId == 'payments' && isValidPlatformPaymentConfig(incoming())) ||
+          (settingId == 'marketplace' && isValidPlatformMarketplaceConfig(incoming()))
+        )
         && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // Delivery Municipalities & Neighborhoods with Stop & Door-to-Door Fees
+    match /deliveryZones/{zoneId} {
+      allow get: if isValidId(zoneId) && (existing().active == true || isAdmin());
+      allow list: if existing().active == true || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(zoneId)
+        && isValidDeliveryZone(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(zoneId)
+        && isValidDeliveryZone(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(zoneId);
     }
 
     // Persistent Uploaded Media Assets (public storefront photos or private KYC docs)

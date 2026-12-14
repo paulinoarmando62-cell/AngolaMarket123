@@ -1,5 +1,6 @@
 import type {
   AffiliateMode,
+  DeliveryTier,
   OrderStatus,
   PaymentMethod,
   ProductCategory,
@@ -419,6 +420,22 @@ export const ANGOLA_PROVINCES = [
 ] as const;
 
 export const DELIVERY_PROVINCES = ['Luanda', 'Icolo e Bengo'] as const;
+
+export const DELIVERY_TIER_LABELS: Record<
+  DeliveryTier,
+  { title: string; shortLabel: string; description: string }
+> = {
+  paragem: {
+    title: 'Entrega até à paragem do bairro',
+    shortLabel: 'Até à Paragem',
+    description: 'Recebe a encomenda na paragem principal ou ponto de encontro do teu bairro.',
+  },
+  casa: {
+    title: 'Entrega até à casa do cliente',
+    shortLabel: 'Até à Casa',
+    description: 'Estafeta entrega directamente à porta da tua residência ou trabalho.',
+  },
+};
 
 export function sanitizeId(raw: string): string {
   return raw

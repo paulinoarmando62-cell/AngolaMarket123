@@ -13,6 +13,7 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type { CouponRecord, OrderItemRecord, OrderRecord } from '../types';
 import {
+  DELIVERY_TIER_LABELS,
   formatAoa,
   ORDER_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
@@ -294,7 +295,17 @@ export function PurchasesAndCouponsView({
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#475569] pt-2 border-t border-[#EFF4FF]">
-                    <span>Entrega: {order.deliveryAddress}</span>
+                    <span>
+                      Entrega:{' '}
+                      {order.deliveryMunicipality && order.deliveryNeighborhood
+                        ? `${order.deliveryMunicipality} · ${order.deliveryNeighborhood}${
+                            order.deliveryTier
+                              ? ` (${DELIVERY_TIER_LABELS[order.deliveryTier].shortLabel})`
+                              : ''
+                          } — `
+                        : ''}
+                      {order.deliveryAddress}
+                    </span>
                     <div className="flex items-center gap-4">
                       <button
                         type="button"

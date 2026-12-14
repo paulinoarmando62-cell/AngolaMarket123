@@ -478,6 +478,18 @@
           "minLength": 2,
           "maxLength": 60
         },
+        "deliveryMunicipality": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "deliveryNeighborhood": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "deliveryTier": {
+          "type": "string",
+          "enum": ["paragem", "casa"]
+        },
         "deliveryAddress": {
           "type": "string",
           "minLength": 4,
@@ -946,6 +958,69 @@
         }
       },
       "required": ["ownerId", "visibility", "mimeType", "dataUrl", "createdAt"]
+    },
+    "PlatformMarketplaceConfig": {
+      "title": "PlatformMarketplaceConfig",
+      "description": "Admin-controlled marketplace selling mode (admin-only vs open to all sellers).",
+      "type": "object",
+      "properties": {
+        "adminOnlySelling": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["adminOnlySelling", "updatedAt"]
+    },
+    "DeliveryZone": {
+      "title": "DeliveryZone",
+      "description": "Admin-configured municipality and neighborhood with stop-point and home delivery fees.",
+      "type": "object",
+      "properties": {
+        "province": {
+          "type": "string",
+          "enum": ["Luanda", "Icolo e Bengo"]
+        },
+        "municipality": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "neighborhood": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "stopFeeAoa": {
+          "type": "number"
+        },
+        "homeFeeAoa": {
+          "type": "number"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "province",
+        "municipality",
+        "neighborhood",
+        "stopFeeAoa",
+        "homeFeeAoa",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1003,7 +1078,11 @@
     },
     "/platformSettings/{settingId}": {
       "schema": { "$ref": "#/entities/PlatformPaymentConfig" },
-      "description": "Platform configuration settings managed by the administrator (such as payment coordinates)."
+      "description": "Platform configuration settings managed by the administrator (payments & marketplace selling mode)."
+    },
+    "/deliveryZones/{zoneId}": {
+      "schema": { "$ref": "#/entities/DeliveryZone" },
+      "description": "Delivery municipalities and neighborhoods with stop-point and door-to-door fees."
     },
     "/media/{mediaId}": {
       "schema": { "$ref": "#/entities/MediaAsset" },
