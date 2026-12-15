@@ -186,6 +186,7 @@ function AngolaMarketPlatform() {
         const data = snap.data() as PlatformMarketplaceConfig;
         setMarketplaceConfig({
           adminOnlySelling: Boolean(data.adminOnlySelling),
+          adminUid: data.adminUid,
           updatedAt: data.updatedAt,
         });
       } else {
@@ -248,6 +249,25 @@ function AngolaMarketPlatform() {
           updatedAt: serverTimestamp(),
         });
         setPrivateInfo({ uid, email: currentUser.email });
+      }
+
+      if (isAdminUser(currentUser)) {
+        try {
+          const mktRef = doc(db, 'platformSettings', 'marketplace');
+          const mktSnap = await getDoc(mktRef);
+          const mktData = mktSnap.exists() ? (mktSnap.data() as PlatformMarketplaceConfig) : null;
+          if (!mktData || mktData.adminUid !== uid) {
+            const adminOnly = mktData ? Boolean(mktData.adminOnlySelling) : true;
+            await setDoc(mktRef, {
+              adminOnlySelling: adminOnly,
+              adminUid: uid,
+              updatedAt: serverTimestamp(),
+            });
+            setMarketplaceConfig({ adminOnlySelling: adminOnly, adminUid: uid });
+          }
+        } catch {
+          // Ignore silent adminUid sync failures
+        }
       }
 
       const [
@@ -1527,6 +1547,7 @@ function AngolaMarketPlatform() {
         coupons={coupons}
         paymentConfig={paymentConfig}
         deliveryZones={deliveryZones}
+        adminUid={marketplaceConfig.adminUid || (adminAuthorized ? user?.uid : undefined)}
         initialReferralCode={referralCodeParam}
         initialCouponCode={pendingCouponCode}
         onClose={() => setCartOpen(false)}

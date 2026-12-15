@@ -229,7 +229,7 @@ export function WalletView({
           </div>
           <div className="text-[11px] text-[#64748B] mt-1 tabular-nums">
             {isAdminUser(user)
-              ? '10% vendas + 200 Kz/saque'
+              ? '10% vendas terceiros + 200 Kz/saque'
               : `${withdrawals.filter((w) => w.status !== 'cancelled').length} pedido(s)`}
           </div>
         </div>

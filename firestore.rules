@@ -172,7 +172,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'title', 'description', 'category', 'subcategory', 'subcategoryArea',
           'productType', 'priceAoa', 'compareAtPriceAoa', 'commissionRate', 'affiliateMode',
-          'stock', 'sellerId', 'sellerName', 'provinceOrigin', 'originAddress',
+          'platformFeeRate', 'stock', 'sellerId', 'sellerName', 'provinceOrigin', 'originAddress',
           'brand', 'model', 'variants', 'condition', 'weightKg',
           'imageUrl', 'imageUrls', 'svgVariant', 'featured', 'status',
           'clicks', 'createdAt', 'updatedAt'
@@ -193,6 +193,7 @@ service cloud.firestore {
         && (!('compareAtPriceAoa' in data) || (data.compareAtPriceAoa is number && data.compareAtPriceAoa >= 0 && data.compareAtPriceAoa <= 50000000))
         && data.commissionRate is number && data.commissionRate >= 1 && data.commissionRate <= 60
         && (!('affiliateMode' in data) || data.affiliateMode in ['aberta', 'fechada'])
+        && (!('platformFeeRate' in data) || (data.platformFeeRate is number && (data.platformFeeRate == 0 || data.platformFeeRate == 10)))
         && data.stock is number && data.stock >= 0 && data.stock <= 100000
         && data.sellerId is string && isValidId(data.sellerId)
         && data.sellerName is string && data.sellerName.size() >= 2 && data.sellerName.size() <= 80
@@ -399,8 +400,9 @@ service cloud.firestore {
 
     function isValidPlatformMarketplaceConfig(data) {
       return data.keys().hasAll(['adminOnlySelling', 'updatedAt'])
-        && data.keys().hasOnly(['adminOnlySelling', 'updatedAt'])
+        && data.keys().hasOnly(['adminOnlySelling', 'adminUid', 'updatedAt'])
         && data.adminOnlySelling is bool
+        && (!('adminUid' in data) || (data.adminUid is string && isValidId(data.adminUid)))
         && data.updatedAt is timestamp;
     }
 
@@ -564,6 +566,7 @@ service cloud.firestore {
         && isValidProduct(incoming())
         && incoming().sellerId == request.auth.uid
         && (!('clicks' in incoming()) || incoming().clicks == 0)
+        && (isAdmin() || !('platformFeeRate' in incoming()) || incoming().platformFeeRate == 10)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
@@ -667,7 +670,7 @@ service cloud.firestore {
         && incoming().status in ['pending', 'paid']
         && (!('walletSettled' in incoming()) || incoming().walletSettled == false)
         && (!('platformFeeAoa' in incoming()) || (
-          incoming().platformFeeAoa * 10 >= incoming().subtotalAoa - 10 &&
+          incoming().platformFeeAoa >= 0 &&
           incoming().platformFeeAoa * 10 <= incoming().subtotalAoa + 10
         ))
         && (!('sellerNetAoa' in incoming()) || !('platformFeeAoa' in incoming()) || incoming().sellerNetAoa == incoming().subtotalAoa - incoming().platformFeeAoa)

@@ -350,6 +350,10 @@
           "enum": ["aberta", "fechada"],
           "description": "Whether any affiliate can promote (aberta) or only producer-approved affiliates (fechada)."
         },
+        "platformFeeRate": {
+          "type": "number",
+          "description": "Platform fee percentage (0 for platform owner admin products, 10 for other sellers)."
+        },
         "stock": {
           "type": "number"
         },
@@ -525,15 +529,15 @@
         },
         "platformFeeAoa": {
           "type": "number",
-          "description": "10% platform commission deducted from product sale value and credited to admin."
+          "description": "Platform commission deducted from third-party seller product sales (10% for other sellers, 0% for admin-owned products)."
         },
         "sellerNetAoa": {
           "type": "number",
-          "description": "90% net product sale value attributable to sellers."
+          "description": "Net product sale value attributable to sellers after platform and affiliate fees."
         },
         "walletSettled": {
           "type": "boolean",
-          "description": "Whether 90% seller net and 10% admin fee were credited to wallets."
+          "description": "Whether seller net, affiliate commission, and platform fee were credited to wallets."
         },
         "itemsCount": {
           "type": "number"
@@ -961,11 +965,17 @@
     },
     "PlatformMarketplaceConfig": {
       "title": "PlatformMarketplaceConfig",
-      "description": "Admin-controlled marketplace selling mode (admin-only vs open to all sellers).",
+      "description": "Admin-controlled marketplace selling mode (admin-only vs open to all sellers) and owner admin UID.",
       "type": "object",
       "properties": {
         "adminOnlySelling": {
           "type": "boolean"
+        },
+        "adminUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "updatedAt": {
           "type": "string",

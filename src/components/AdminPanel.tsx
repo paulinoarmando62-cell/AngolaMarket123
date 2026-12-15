@@ -458,9 +458,12 @@ export function AdminPanel({
 
       if (items.length > 0) {
         for (const item of items) {
-          const itemAdminFee = Math.round(item.lineTotalAoa * PLATFORM_SALE_FEE_RATE);
           const prod = productMap.get(item.productId);
           const sellerId = item.sellerId || order.sellerIds?.[0] || '';
+          const isAdminOwnedItem = sellerId === user.uid || prod?.platformFeeRate === 0;
+          const itemAdminFee = isAdminOwnedItem
+            ? 0
+            : Math.round(item.lineTotalAoa * PLATFORM_SALE_FEE_RATE);
           const matchedLink = affiliateUid
             ? affiliateLinks.find(
                 (l) => l.affiliateUid === affiliateUid && l.productId === item.productId
@@ -500,7 +503,11 @@ export function AdminPanel({
         }
       } else {
         const fallbackSellerId = order.sellerIds?.[0] || '';
-        const adminFee = Math.round(order.subtotalAoa * PLATFORM_SALE_FEE_RATE);
+        const isAdminOwnedOrder =
+          fallbackSellerId === user.uid && (order.sellerIds?.length || 0) <= 1;
+        const adminFee = isAdminOwnedOrder
+          ? 0
+          : Math.round(order.subtotalAoa * PLATFORM_SALE_FEE_RATE);
         const affiliateFee = affiliateUid ? Math.round((order.subtotalAoa * 10) / 100) : 0;
         const sellerNet = Math.max(0, order.subtotalAoa - adminFee - affiliateFee);
         totalAdminFeeAoa = adminFee;
@@ -661,7 +668,9 @@ export function AdminPanel({
 
       const parts = [
         `Vendedor ${formatAoa(totalSellerNetAoa)}`,
-        `Taxa Admin ${formatAoa(totalAdminFeeAoa)}`,
+        totalAdminFeeAoa > 0
+          ? `Taxa Admin ${formatAoa(totalAdminFeeAoa)}`
+          : 'Taxa Admin Isenta (0 Kz · Produto do Dono)',
       ];
       if (totalAffiliateFeeAoa > 0 && order.affiliateCode) {
         parts.push(`Afiliado (${order.affiliateCode}) ${formatAoa(totalAffiliateFeeAoa)}`);
@@ -933,6 +942,7 @@ export function AdminPanel({
     try {
       await setDoc(doc(db, 'platformSettings', 'marketplace'), {
         adminOnlySelling: nextAdminOnly,
+        ...(user?.uid ? { adminUid: user.uid } : {}),
         updatedAt: serverTimestamp(),
       });
       setAdminOnlySelling(nextAdminOnly);
@@ -1142,10 +1152,20 @@ export function AdminPanel({
     }
   };
 
+  const resolveOrderPlatformFee = (order: OrderRecord) => {
+    if (typeof order.platformFeeAoa === 'number') return order.platformFeeAoa;
+    const onlyAdminSeller =
+      Boolean(user?.uid) &&
+      Array.isArray(order.sellerIds) &&
+      order.sellerIds.length > 0 &&
+      order.sellerIds.every((id) => id === user?.uid);
+    return onlyAdminSeller ? 0 : Math.round(order.subtotalAoa * PLATFORM_SALE_FEE_RATE);
+  };
+
   const validOrdersList = orders.filter((o) => o.status !== 'cancelled');
   const grossRevenue = validOrdersList.reduce((sum, o) => sum + o.totalAoa, 0);
   const totalSalesFeesAoa = validOrdersList.reduce(
-    (sum, o) => sum + (o.platformFeeAoa ?? Math.round(o.subtotalAoa * PLATFORM_SALE_FEE_RATE)),
+    (sum, o) => sum + resolveOrderPlatformFee(o),
     0
   );
   const totalWithdrawalFeesAoa = withdrawals
@@ -1264,7 +1284,7 @@ export function AdminPanel({
           </div>
         </div>
         <div>
-          <div className="text-xs text-[#BFDBFE]">Comissões de Venda (10%)</div>
+          <div className="text-xs text-[#BFDBFE]">Comissões de Venda (10% terceiros)</div>
           <div className="font-display text-xl sm:text-2xl font-bold mt-1 tabular-nums">
             {formatAoa(totalSalesFeesAoa)}
           </div>
@@ -1363,8 +1383,7 @@ export function AdminPanel({
                       {order.affiliateCode ? ` · Afiliado: ${order.affiliateCode}` : ''}
                     </div>
                     {(() => {
-                      const adminFee =
-                        order.platformFeeAoa ?? Math.round(order.subtotalAoa * PLATFORM_SALE_FEE_RATE);
+                      const adminFee = resolveOrderPlatformFee(order);
                       const sellerNet =
                         order.sellerNetAoa ?? Math.max(0, order.subtotalAoa - adminFee);
                       const affiliateShare = order.walletSettled
@@ -1372,10 +1391,11 @@ export function AdminPanel({
                         : 0;
                       return (
                         <div className="text-xs text-[#475569] tabular-nums">
-                          Taxa Admin (10%):{' '}
-                          <strong className="text-[#0B4FD9]">{formatAoa(adminFee)}</strong> ·{' '}
-                          Lojista:{' '}
-                          <strong>{formatAoa(sellerNet)}</strong>
+                          {adminFee === 0 ? 'Taxa Admin (Isento 0%):' : 'Taxa Admin (10%):'}{' '}
+                          <strong className={adminFee === 0 ? 'text-emerald-700' : 'text-[#0B4FD9]'}>
+                            {formatAoa(adminFee)}
+                          </strong>{' '}
+                          · Lojista: <strong>{formatAoa(sellerNet)}</strong>
                           {affiliateShare > 0 && (
                             <>
                               {' '}· Afiliado ({order.affiliateCode}):{' '}

@@ -92,6 +92,7 @@ export interface Product {
   priceAoa: number;
   compareAtPriceAoa?: number;
   commissionRate: number;
+  platformFeeRate?: number;
   stock: number;
   sellerId: string;
   sellerName: string;
@@ -305,6 +306,7 @@ export interface PlatformPaymentConfig {
 
 export interface PlatformMarketplaceConfig {
   adminOnlySelling: boolean;
+  adminUid?: string;
   updatedAt?: Timestamp;
 }
 

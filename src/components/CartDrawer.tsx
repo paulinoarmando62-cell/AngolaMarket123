@@ -60,6 +60,7 @@ interface CartDrawerProps {
   coupons: CouponRecord[];
   paymentConfig?: PlatformPaymentConfig | null;
   deliveryZones?: DeliveryZone[];
+  adminUid?: string;
   initialReferralCode: string;
   initialCouponCode?: string;
   onClose: () => void;
@@ -80,6 +81,7 @@ export function CartDrawer({
   coupons,
   paymentConfig,
   deliveryZones = [],
+  adminUid,
   initialReferralCode,
   initialCouponCode = '',
   onClose,
@@ -184,7 +186,13 @@ export function CartDrawer({
           : 3500;
   const discountAoa = appliedCoupon ? calculateCouponDiscount(appliedCoupon, subtotalAoa) : 0;
   const totalAoa = Math.max(0, subtotalAoa + shippingAoa - discountAoa);
-  const platformFeeAoa = Math.round(subtotalAoa * PLATFORM_SALE_FEE_RATE);
+  const platformFeeAoa = items.reduce((sum, item) => {
+    const isAdminOwned =
+      item.product.platformFeeRate === 0 ||
+      Boolean(adminUid && item.product.sellerId === adminUid);
+    if (isAdminOwned) return sum;
+    return sum + Math.round(item.product.priceAoa * item.quantity * PLATFORM_SALE_FEE_RATE);
+  }, 0);
   const sellerNetAoa = Math.max(0, subtotalAoa - platformFeeAoa);
   const totalCount = items.reduce((sum, item) => sum + item.quantity, 0);
 

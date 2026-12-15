@@ -20,7 +20,7 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, handleFirestoreError, isAdminUser, OperationType } from '../firebase';
 import type {
   AffiliateMode,
   Product,
@@ -351,13 +351,15 @@ export function SellerStudio({
     setImageUrls((prev) => prev.filter((_, idx) => idx !== index));
   };
 
+  const isAdminAccount = isAdminUser(user);
+  const effectivePlatformFeeRate = isAdminAccount ? 0 : PLATFORM_FEE_RATE;
   const numericPrice = Math.max(0, Number(priceAoa) || 0);
   const numericCommission = Math.max(0, Math.min(60, Number(commissionRate) || 0));
-  const platformFeeAoa = Math.round((numericPrice * PLATFORM_FEE_RATE) / 100);
+  const platformFeeAoa = Math.round((numericPrice * effectivePlatformFeeRate) / 100);
   const affiliateFeeAoa = Math.round((numericPrice * numericCommission) / 100);
   const sellerNetWithAffiliate = Math.max(0, numericPrice - platformFeeAoa - affiliateFeeAoa);
   const sellerNetDirect = Math.max(0, numericPrice - platformFeeAoa);
-  const sellerNetPercent = Math.max(0, 100 - PLATFORM_FEE_RATE - numericCommission);
+  const sellerNetPercent = Math.max(0, 100 - effectivePlatformFeeRate - numericCommission);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -454,6 +456,7 @@ export function SellerStudio({
       priceAoa: Math.round(priceNum),
       ...(compareNum > 0 ? { compareAtPriceAoa: Math.round(compareNum) } : {}),
       commissionRate: Math.round(commNum),
+      platformFeeRate: effectivePlatformFeeRate,
       stock: Math.max(0, Math.min(VALIDATION_LIMITS.stockMax, Math.round(stockNum || 0))),
       sellerName: cleanSeller,
       provinceOrigin: productType === 'digital' ? 'Digital · Instantâneo' : provinceOrigin,
@@ -1117,10 +1120,20 @@ export function SellerStudio({
               </span>
             </div>
             <div className="flex justify-between text-[#475569]">
-              <span>Taxa da plataforma ({PLATFORM_FEE_RATE}%)</span>
-              <span className="text-rose-700 font-medium tabular-nums">
-                - {formatAoa(platformFeeAoa)}
+              <span>
+                {isAdminAccount
+                  ? 'Taxa da plataforma (Conta Admin · Isento 0%)'
+                  : `Taxa da plataforma (${PLATFORM_FEE_RATE}%)`}
               </span>
+              {isAdminAccount ? (
+                <span className="text-emerald-700 font-semibold tabular-nums">
+                  Isento ({formatAoa(0)})
+                </span>
+              ) : (
+                <span className="text-rose-700 font-medium tabular-nums">
+                  - {formatAoa(platformFeeAoa)}
+                </span>
+              )}
             </div>
             <div className="flex justify-between text-[#475569]">
               <span>Comissão do afiliado ({numericCommission}%)</span>
@@ -1276,8 +1289,14 @@ export function SellerStudio({
       ) : (
         <div className="divide-y divide-[#D9E2F3]">
           {filteredSellerProducts.map((item) => {
+            const itemFeeRate =
+              typeof item.platformFeeRate === 'number'
+                ? item.platformFeeRate
+                : isAdminAccount
+                  ? 0
+                  : PLATFORM_FEE_RATE;
             const netReceive = Math.round(
-              item.priceAoa * ((100 - PLATFORM_FEE_RATE - item.commissionRate) / 100)
+              item.priceAoa * ((100 - itemFeeRate - item.commissionRate) / 100)
             );
             const photoCount = item.imageUrls?.length || (item.imageUrl ? 1 : 0);
             const affLabel =

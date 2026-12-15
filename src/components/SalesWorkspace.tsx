@@ -33,7 +33,7 @@ import {
   Trash2,
   Wallet,
 } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, handleFirestoreError, isAdminUser, OperationType } from '../firebase';
 import type {
   AbandonedCheckoutRecord,
   AffiliateLinkRecord,
@@ -474,11 +474,14 @@ export function SalesWorkspace({
     .filter((w) => w.status === 'pending' || w.status === 'approved')
     .reduce((s, w) => s + w.amountAoa, 0);
 
-  // Performance metrics (including 10% platform commission sent to admin account)
+  const isAdminAccount = isAdminUser(user);
+
+  // Performance metrics (0% platform commission for admin account; 10% for other sellers)
   const validOrders = periodOrders.filter((o) => o.status !== 'cancelled');
   const validRevenueAoa = validOrders.reduce((s, o) => s + o.totalAoa, 0);
   const periodPlatformFeeAoa = validOrders.reduce(
-    (s, o) => s + (o.platformFeeAoa ?? Math.round(o.subtotalAoa * PLATFORM_SALE_FEE_RATE)),
+    (s, o) =>
+      s + (o.platformFeeAoa ?? (isAdminAccount ? 0 : Math.round(o.subtotalAoa * PLATFORM_SALE_FEE_RATE))),
     0
   );
   const periodSellerNetAoa = Math.max(0, validRevenueAoa - periodPlatformFeeAoa);
@@ -846,9 +849,15 @@ export function SalesWorkspace({
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-[#64748B]">Taxa Plataforma (10%)</div>
-                <div className="font-display text-base sm:text-lg font-bold text-rose-700 tabular-nums mt-0.5">
-                  -{formatAoa(periodPlatformFeeAoa)}
+                <div className="text-[11px] text-[#64748B]">
+                  {isAdminAccount ? 'Taxa Plataforma (Isento · Dono)' : 'Taxa Plataforma (10%)'}
+                </div>
+                <div
+                  className={`font-display text-base sm:text-lg font-bold tabular-nums mt-0.5 ${
+                    periodPlatformFeeAoa === 0 ? 'text-emerald-700' : 'text-rose-700'
+                  }`}
+                >
+                  {periodPlatformFeeAoa > 0 ? `-${formatAoa(periodPlatformFeeAoa)}` : formatAoa(0)}
                 </div>
                 <div className="text-[10px] text-[#64748B] tabular-nums">
                   Líquido: {formatAoa(periodSellerNetAoa)}
