@@ -63,6 +63,7 @@ import type {
 } from '../types';
 import {
   CATEGORY_LABELS,
+  DELIVERY_DAY_LABELS,
   DELIVERY_PROVINCES,
   DELIVERY_TIER_LABELS,
   formatAoa,
@@ -1376,6 +1377,14 @@ export function AdminPanel({
                       {order.deliveryTier
                         ? ` · (${DELIVERY_TIER_LABELS[order.deliveryTier].shortLabel})`
                         : ''}
+                      {order.deliveryDay && (
+                        <>
+                          {' '}· Dia agendado:{' '}
+                          <strong className="text-[#0B4FD9]">
+                            {DELIVERY_DAY_LABELS[order.deliveryDay].label}
+                          </strong>
+                        </>
+                      )}
                     </div>
                     <div className="text-xs text-[#475569] tabular-nums">
                       {PAYMENT_METHOD_LABELS[order.paymentMethod].name} · Ref:{' '}

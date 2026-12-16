@@ -49,6 +49,15 @@ export type VerificationStatus = 'pending' | 'verified' | 'rejected';
 
 export type DeliveryTier = 'paragem' | 'casa';
 
+export type DeliveryDay =
+  | 'segunda'
+  | 'terca'
+  | 'quarta'
+  | 'quinta'
+  | 'sexta'
+  | 'sabado'
+  | 'domingo';
+
 export type DeliveryProvince = 'Luanda' | 'Icolo e Bengo';
 
 export const VALIDATION_LIMITS = {
@@ -208,6 +217,7 @@ export interface OrderRecord {
   deliveryMunicipality?: string;
   deliveryNeighborhood?: string;
   deliveryTier?: DeliveryTier;
+  deliveryDay?: DeliveryDay;
   deliveryAddress: string;
   paymentMethod: PaymentMethod;
   paymentReference?: string;

@@ -1,5 +1,6 @@
 import type {
   AffiliateMode,
+  DeliveryDay,
   DeliveryTier,
   OrderStatus,
   PaymentMethod,
@@ -435,6 +436,26 @@ export const DELIVERY_TIER_LABELS: Record<
     shortLabel: 'Até à Casa',
     description: 'Estafeta entrega directamente à porta da tua residência ou trabalho.',
   },
+};
+
+export const DELIVERY_DAYS: DeliveryDay[] = [
+  'segunda',
+  'terca',
+  'quarta',
+  'quinta',
+  'sexta',
+  'sabado',
+  'domingo',
+];
+
+export const DELIVERY_DAY_LABELS: Record<DeliveryDay, { label: string; shortLabel: string }> = {
+  segunda: { label: 'Segunda-feira', shortLabel: 'Seg' },
+  terca: { label: 'Terça-feira', shortLabel: 'Ter' },
+  quarta: { label: 'Quarta-feira', shortLabel: 'Qua' },
+  quinta: { label: 'Quinta-feira', shortLabel: 'Qui' },
+  sexta: { label: 'Sexta-feira', shortLabel: 'Sex' },
+  sabado: { label: 'Sábado', shortLabel: 'Sáb' },
+  domingo: { label: 'Domingo', shortLabel: 'Dom' },
 };
 
 export function sanitizeId(raw: string): string {

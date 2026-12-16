@@ -13,6 +13,7 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type { CouponRecord, OrderItemRecord, OrderRecord } from '../types';
 import {
+  DELIVERY_DAY_LABELS,
   DELIVERY_TIER_LABELS,
   formatAoa,
   ORDER_STATUS_LABELS,
@@ -305,6 +306,14 @@ export function PurchasesAndCouponsView({
                           } — `
                         : ''}
                       {order.deliveryAddress}
+                      {order.deliveryDay && (
+                        <>
+                          {' '}· Agendado:{' '}
+                          <strong className="text-[#0B4FD9]">
+                            {DELIVERY_DAY_LABELS[order.deliveryDay].label}
+                          </strong>
+                        </>
+                      )}
                     </span>
                     <div className="flex items-center gap-4">
                       <button

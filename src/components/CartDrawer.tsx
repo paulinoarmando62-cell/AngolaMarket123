@@ -9,6 +9,7 @@ import {
 } from 'firebase/firestore';
 import {
   AlertTriangle,
+  CalendarDays,
   Check,
   CheckCircle2,
   Copy,
@@ -25,6 +26,7 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   CartItem,
   CouponRecord,
+  DeliveryDay,
   DeliveryTier,
   DeliveryZone,
   OrderRecord,
@@ -34,6 +36,8 @@ import type {
 } from '../types';
 import {
   calculateCouponDiscount,
+  DELIVERY_DAY_LABELS,
+  DELIVERY_DAYS,
   DELIVERY_PROVINCES,
   DELIVERY_TIER_LABELS,
   formatAoa,
@@ -106,6 +110,10 @@ export function CartDrawer({
   const [selectedMunicipality, setSelectedMunicipality] = useState('');
   const [selectedZoneId, setSelectedZoneId] = useState('');
   const [deliveryTier, setDeliveryTier] = useState<DeliveryTier>('paragem');
+  const [deliveryDay, setDeliveryDay] = useState<DeliveryDay>(() => {
+    const jsDay = new Date().getDay();
+    return DELIVERY_DAYS[jsDay === 0 ? 6 : jsDay - 1] || 'segunda';
+  });
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('multicaixa_express');
   const [affiliateCode, setAffiliateCode] = useState(initialReferralCode);
   const [couponInput, setCouponInput] = useState('');
@@ -354,6 +362,7 @@ export function CartDrawer({
       buyerPhone: cleanPhone,
       province,
       ...zoneFields,
+      deliveryDay,
       deliveryAddress: cleanAddress,
       paymentMethod,
       paymentReference: paymentRef,
@@ -455,6 +464,7 @@ export function CartDrawer({
         buyerPhone: cleanPhone,
         province,
         ...zoneFields,
+        deliveryDay,
         deliveryAddress: cleanAddress,
         paymentMethod,
         paymentReference: paymentRef,
@@ -605,6 +615,14 @@ export function CartDrawer({
                       {confirmedOrder.deliveryTier
                         ? ` (${DELIVERY_TIER_LABELS[confirmedOrder.deliveryTier].shortLabel})`
                         : ''}
+                    </span>
+                  </div>
+                )}
+                {confirmedOrder.deliveryDay && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[#475569]">Dia Agendado</span>
+                    <span className="font-semibold text-[#0B4FD9] text-right">
+                      {DELIVERY_DAY_LABELS[confirmedOrder.deliveryDay].label}
                     </span>
                   </div>
                 )}
@@ -1006,6 +1024,50 @@ export function CartDrawer({
                   )}
                 </div>
               )}
+
+              {/* Order Day Scheduling (Segunda a Domingo) */}
+              <div className="p-4 rounded-xl bg-[#F5F8FF] border border-[#D9E2F3] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0B4FD9]">
+                    <CalendarDays className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Agendamento do Pedido (Segunda a Domingo)</span>
+                  </div>
+                  <span className="text-[11px] font-semibold text-[#0F1E3D]">
+                    {DELIVERY_DAY_LABELS[deliveryDay].label}
+                  </span>
+                </div>
+                <div
+                  className="grid grid-cols-7 gap-1.5"
+                  role="radiogroup"
+                  aria-label="Dia preferido para entrega ou agendamento do pedido"
+                >
+                  {DELIVERY_DAYS.map((day) => {
+                    const info = DELIVERY_DAY_LABELS[day];
+                    const active = deliveryDay === day;
+                    return (
+                      <button
+                        key={day}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        aria-label={info.label}
+                        onClick={() => setDeliveryDay(day)}
+                        className={`py-2 px-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer min-h-[40px] ${
+                          active
+                            ? 'bg-[#0B4FD9] border-[#0B4FD9] text-white shadow-xs'
+                            : 'bg-white border-[#D9E2F3] text-[#0F1E3D] hover:border-[#93C5FD] hover:bg-[#EFF4FF]'
+                        }`}
+                      >
+                        {info.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-[#475569]">
+                  Escolhe o dia da semana em que preferes receber o teu pedido (disponível de
+                  Segunda-feira a Domingo).
+                </p>
+              </div>
 
               <div>
                 <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">

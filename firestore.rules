@@ -222,7 +222,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'orderCode', 'buyerId', 'sellerIds', 'buyerName', 'buyerPhone', 'province',
-          'deliveryMunicipality', 'deliveryNeighborhood', 'deliveryTier',
+          'deliveryMunicipality', 'deliveryNeighborhood', 'deliveryTier', 'deliveryDay',
           'deliveryAddress', 'paymentMethod', 'paymentReference', 'status',
           'subtotalAoa', 'shippingAoa', 'discountAoa', 'couponCode', 'totalAoa',
           'platformFeeAoa', 'sellerNetAoa', 'walletSettled', 'itemsCount',
@@ -238,6 +238,7 @@ service cloud.firestore {
         && (!('deliveryMunicipality' in data) || (data.deliveryMunicipality is string && data.deliveryMunicipality.size() <= 60))
         && (!('deliveryNeighborhood' in data) || (data.deliveryNeighborhood is string && data.deliveryNeighborhood.size() <= 80))
         && (!('deliveryTier' in data) || data.deliveryTier in ['paragem', 'casa'])
+        && (!('deliveryDay' in data) || data.deliveryDay in ['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado', 'domingo'])
         && data.deliveryAddress is string && data.deliveryAddress.size() >= 4 && data.deliveryAddress.size() <= 240
         && data.paymentMethod in ['multicaixa_express', 'transferencia', 'paypay', 'referencia', 'entrega']
         && (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 120))

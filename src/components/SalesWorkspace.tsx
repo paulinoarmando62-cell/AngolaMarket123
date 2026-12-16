@@ -47,6 +47,7 @@ import type {
 import {
   ANGOLA_PROVINCES,
   CATEGORY_LABELS,
+  DELIVERY_DAY_LABELS,
   DELIVERY_TIER_LABELS,
   formatAoa,
   ORDER_STATUS_LABELS,
@@ -1220,8 +1221,16 @@ export function SalesWorkspace({
                                   : ''
                               })`
                             : ''}{' '}
-                          — {order.deliveryAddress} ·{' '}
-                          {PAYMENT_METHOD_LABELS[order.paymentMethod].name}
+                          — {order.deliveryAddress}
+                          {order.deliveryDay && (
+                            <>
+                              {' '}· Dia agendado:{' '}
+                              <strong className="text-[#0B4FD9]">
+                                {DELIVERY_DAY_LABELS[order.deliveryDay].label}
+                              </strong>
+                            </>
+                          )}{' '}
+                          · {PAYMENT_METHOD_LABELS[order.paymentMethod].name}
                         </div>
                       </div>
 

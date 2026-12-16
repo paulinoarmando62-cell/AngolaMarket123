@@ -494,6 +494,11 @@
           "type": "string",
           "enum": ["paragem", "casa"]
         },
+        "deliveryDay": {
+          "type": "string",
+          "enum": ["segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo"],
+          "description": "Preferred delivery weekday scheduled by the customer (Monday to Sunday)."
+        },
         "deliveryAddress": {
           "type": "string",
           "minLength": 4,
