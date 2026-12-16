@@ -499,6 +499,13 @@
           "enum": ["segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo"],
           "description": "Preferred delivery weekday scheduled by the customer (Monday to Sunday)."
         },
+        "deliveryDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Exact scheduled delivery calendar date (YYYY-MM-DD) updated dynamically as days pass."
+        },
         "deliveryAddress": {
           "type": "string",
           "minLength": 4,

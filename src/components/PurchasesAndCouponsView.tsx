@@ -13,9 +13,9 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type { CouponRecord, OrderItemRecord, OrderRecord } from '../types';
 import {
-  DELIVERY_DAY_LABELS,
   DELIVERY_TIER_LABELS,
   formatAoa,
+  formatDeliverySchedule,
   ORDER_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
   STARTER_COUPONS,
@@ -306,11 +306,11 @@ export function PurchasesAndCouponsView({
                           } — `
                         : ''}
                       {order.deliveryAddress}
-                      {order.deliveryDay && (
+                      {(order.deliveryDay || order.deliveryDate) && (
                         <>
                           {' '}· Agendado:{' '}
-                          <strong className="text-[#0B4FD9]">
-                            {DELIVERY_DAY_LABELS[order.deliveryDay].label}
+                          <strong className="text-[#0B4FD9] tabular-nums">
+                            {formatDeliverySchedule(order.deliveryDay, order.deliveryDate)}
                           </strong>
                         </>
                       )}

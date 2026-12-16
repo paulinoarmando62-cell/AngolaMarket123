@@ -218,6 +218,7 @@ export interface OrderRecord {
   deliveryNeighborhood?: string;
   deliveryTier?: DeliveryTier;
   deliveryDay?: DeliveryDay;
+  deliveryDate?: string;
   deliveryAddress: string;
   paymentMethod: PaymentMethod;
   paymentReference?: string;

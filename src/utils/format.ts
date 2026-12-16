@@ -458,6 +458,102 @@ export const DELIVERY_DAY_LABELS: Record<DeliveryDay, { label: string; shortLabe
   domingo: { label: 'Domingo', shortLabel: 'Dom' },
 };
 
+const SHORT_MONTHS_PT = [
+  'Jan',
+  'Fev',
+  'Mar',
+  'Abr',
+  'Mai',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Set',
+  'Out',
+  'Nov',
+  'Dez',
+] as const;
+
+const FULL_MONTHS_PT = [
+  'Janeiro',
+  'Fevereiro',
+  'Março',
+  'Abril',
+  'Maio',
+  'Junho',
+  'Julho',
+  'Agosto',
+  'Setembro',
+  'Outubro',
+  'Novembro',
+  'Dezembro',
+] as const;
+
+export interface DeliveryScheduleOption {
+  day: DeliveryDay;
+  dateIso: string;
+  dayNumber: number;
+  monthShort: string;
+  shortDate: string;
+  fullLabel: string;
+  isToday: boolean;
+  isTomorrow: boolean;
+}
+
+export function getTodayIsoKey(baseDate: Date = new Date()): string {
+  const y = baseDate.getFullYear();
+  const m = String(baseDate.getMonth() + 1).padStart(2, '0');
+  const d = String(baseDate.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getUpcomingDeliverySchedule(
+  baseDate: Date = new Date()
+): DeliveryScheduleOption[] {
+  const start = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
+  return Array.from({ length: 7 }, (_, offset) => {
+    const dt = new Date(start.getFullYear(), start.getMonth(), start.getDate() + offset);
+    const jsDay = dt.getDay();
+    const day = DELIVERY_DAYS[jsDay === 0 ? 6 : jsDay - 1] || 'segunda';
+    const dayNum = dt.getDate();
+    const monthIdx = dt.getMonth();
+    const year = dt.getFullYear();
+    const dateIso = `${year}-${String(monthIdx + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+    const shortDate = `${String(dayNum).padStart(2, '0')}/${String(monthIdx + 1).padStart(2, '0')}`;
+    const weekdayLabel = DELIVERY_DAY_LABELS[day].label;
+    const tag = offset === 0 ? ' (Hoje)' : offset === 1 ? ' (Amanhã)' : '';
+    return {
+      day,
+      dateIso,
+      dayNumber: dayNum,
+      monthShort: SHORT_MONTHS_PT[monthIdx],
+      shortDate,
+      fullLabel: `${weekdayLabel}, ${dayNum} de ${FULL_MONTHS_PT[monthIdx]}${tag}`,
+      isToday: offset === 0,
+      isTomorrow: offset === 1,
+    };
+  });
+}
+
+export function formatDeliverySchedule(
+  deliveryDay?: DeliveryDay,
+  deliveryDate?: string
+): string {
+  if (deliveryDate && /^\d{4}-\d{2}-\d{2}$/.test(deliveryDate)) {
+    const [yStr, mStr, dStr] = deliveryDate.split('-');
+    const y = Number(yStr);
+    const m = Number(mStr);
+    const d = Number(dStr);
+    const dt = new Date(y, m - 1, d);
+    const jsDay = dt.getDay();
+    const resolvedDay = deliveryDay || DELIVERY_DAYS[jsDay === 0 ? 6 : jsDay - 1] || 'segunda';
+    return `${DELIVERY_DAY_LABELS[resolvedDay].label}, ${dStr}/${mStr}/${yStr}`;
+  }
+  if (deliveryDay) {
+    return DELIVERY_DAY_LABELS[deliveryDay].label;
+  }
+  return '';
+}
+
 export function sanitizeId(raw: string): string {
   return raw
     .trim()

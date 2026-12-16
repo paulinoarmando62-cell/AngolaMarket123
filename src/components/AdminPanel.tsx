@@ -63,10 +63,10 @@ import type {
 } from '../types';
 import {
   CATEGORY_LABELS,
-  DELIVERY_DAY_LABELS,
   DELIVERY_PROVINCES,
   DELIVERY_TIER_LABELS,
   formatAoa,
+  formatDeliverySchedule,
   ORDER_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
   PLATFORM_SALE_FEE_RATE,
@@ -1377,11 +1377,11 @@ export function AdminPanel({
                       {order.deliveryTier
                         ? ` · (${DELIVERY_TIER_LABELS[order.deliveryTier].shortLabel})`
                         : ''}
-                      {order.deliveryDay && (
+                      {(order.deliveryDay || order.deliveryDate) && (
                         <>
                           {' '}· Dia agendado:{' '}
-                          <strong className="text-[#0B4FD9]">
-                            {DELIVERY_DAY_LABELS[order.deliveryDay].label}
+                          <strong className="text-[#0B4FD9] tabular-nums">
+                            {formatDeliverySchedule(order.deliveryDay, order.deliveryDate)}
                           </strong>
                         </>
                       )}

@@ -26,7 +26,6 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   CartItem,
   CouponRecord,
-  DeliveryDay,
   DeliveryTier,
   DeliveryZone,
   OrderRecord,
@@ -37,10 +36,12 @@ import type {
 import {
   calculateCouponDiscount,
   DELIVERY_DAY_LABELS,
-  DELIVERY_DAYS,
   DELIVERY_PROVINCES,
   DELIVERY_TIER_LABELS,
   formatAoa,
+  formatDeliverySchedule,
+  getTodayIsoKey,
+  getUpcomingDeliverySchedule,
   PAYMENT_METHOD_LABELS,
   PLATFORM_SALE_FEE_RATE,
   sanitizeId,
@@ -110,10 +111,36 @@ export function CartDrawer({
   const [selectedMunicipality, setSelectedMunicipality] = useState('');
   const [selectedZoneId, setSelectedZoneId] = useState('');
   const [deliveryTier, setDeliveryTier] = useState<DeliveryTier>('paragem');
-  const [deliveryDay, setDeliveryDay] = useState<DeliveryDay>(() => {
-    const jsDay = new Date().getDay();
-    return DELIVERY_DAYS[jsDay === 0 ? 6 : jsDay - 1] || 'segunda';
-  });
+  const [todayKey, setTodayKey] = useState<string>(() => getTodayIsoKey());
+  const scheduleOptions = useMemo(() => {
+    const [y, m, d] = todayKey.split('-').map(Number);
+    return getUpcomingDeliverySchedule(new Date(y, (m || 1) - 1, d || 1));
+  }, [todayKey]);
+  const [deliveryDate, setDeliveryDate] = useState<string>(() => getTodayIsoKey());
+  const selectedSchedule = useMemo(
+    () => scheduleOptions.find((opt) => opt.dateIso === deliveryDate) || scheduleOptions[0],
+    [scheduleOptions, deliveryDate]
+  );
+
+  // Automatically refresh calendar dates whenever the drawer opens or midnight passes
+  useEffect(() => {
+    const syncToday = () => {
+      const latest = getTodayIsoKey();
+      setTodayKey((curr) => (curr === latest ? curr : latest));
+    };
+    syncToday();
+    if (!open) return;
+    const timer = window.setInterval(syncToday, 60000);
+    return () => window.clearInterval(timer);
+  }, [open]);
+
+  // If the previously selected date has already passed, advance automatically to today
+  useEffect(() => {
+    if (!scheduleOptions.some((opt) => opt.dateIso === deliveryDate)) {
+      setDeliveryDate(scheduleOptions[0].dateIso);
+    }
+  }, [scheduleOptions, deliveryDate]);
+
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('multicaixa_express');
   const [affiliateCode, setAffiliateCode] = useState(initialReferralCode);
   const [couponInput, setCouponInput] = useState('');
@@ -362,7 +389,8 @@ export function CartDrawer({
       buyerPhone: cleanPhone,
       province,
       ...zoneFields,
-      deliveryDay,
+      deliveryDay: selectedSchedule.day,
+      deliveryDate: selectedSchedule.dateIso,
       deliveryAddress: cleanAddress,
       paymentMethod,
       paymentReference: paymentRef,
@@ -464,7 +492,8 @@ export function CartDrawer({
         buyerPhone: cleanPhone,
         province,
         ...zoneFields,
-        deliveryDay,
+        deliveryDay: selectedSchedule.day,
+        deliveryDate: selectedSchedule.dateIso,
         deliveryAddress: cleanAddress,
         paymentMethod,
         paymentReference: paymentRef,
@@ -618,11 +647,14 @@ export function CartDrawer({
                     </span>
                   </div>
                 )}
-                {confirmedOrder.deliveryDay && (
+                {(confirmedOrder.deliveryDay || confirmedOrder.deliveryDate) && (
                   <div className="flex justify-between gap-2">
                     <span className="text-[#475569]">Dia Agendado</span>
                     <span className="font-semibold text-[#0B4FD9] text-right">
-                      {DELIVERY_DAY_LABELS[confirmedOrder.deliveryDay].label}
+                      {formatDeliverySchedule(
+                        confirmedOrder.deliveryDay,
+                        confirmedOrder.deliveryDate
+                      )}
                     </span>
                   </div>
                 )}
@@ -1025,47 +1057,67 @@ export function CartDrawer({
                 </div>
               )}
 
-              {/* Order Day Scheduling (Segunda a Domingo) */}
+              {/* Order Day Scheduling (Rolling 7 days, Monday to Sunday with live calendar dates) */}
               <div className="p-4 rounded-xl bg-[#F5F8FF] border border-[#D9E2F3] space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0B4FD9]">
                     <CalendarDays className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Agendamento do Pedido (Segunda a Domingo)</span>
                   </div>
                   <span className="text-[11px] font-semibold text-[#0F1E3D]">
-                    {DELIVERY_DAY_LABELS[deliveryDay].label}
+                    {selectedSchedule.fullLabel}
                   </span>
                 </div>
                 <div
                   className="grid grid-cols-7 gap-1.5"
                   role="radiogroup"
-                  aria-label="Dia preferido para entrega ou agendamento do pedido"
+                  aria-label="Dia e data preferidos para entrega ou agendamento do pedido"
                 >
-                  {DELIVERY_DAYS.map((day) => {
-                    const info = DELIVERY_DAY_LABELS[day];
-                    const active = deliveryDay === day;
+                  {scheduleOptions.map((opt) => {
+                    const weekdayInfo = DELIVERY_DAY_LABELS[opt.day];
+                    const active = selectedSchedule.dateIso === opt.dateIso;
                     return (
                       <button
-                        key={day}
+                        key={opt.dateIso}
                         type="button"
                         role="radio"
                         aria-checked={active}
-                        aria-label={info.label}
-                        onClick={() => setDeliveryDay(day)}
-                        className={`py-2 px-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer min-h-[40px] ${
+                        aria-label={opt.fullLabel}
+                        onClick={() => setDeliveryDate(opt.dateIso)}
+                        className={`py-2 px-1 rounded-lg border flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer min-h-[58px] ${
                           active
                             ? 'bg-[#0B4FD9] border-[#0B4FD9] text-white shadow-xs'
                             : 'bg-white border-[#D9E2F3] text-[#0F1E3D] hover:border-[#93C5FD] hover:bg-[#EFF4FF]'
                         }`}
                       >
-                        {info.shortLabel}
+                        <span
+                          className={`text-[10px] font-semibold uppercase tracking-tight ${
+                            active ? 'text-white/85' : 'text-[#64748B]'
+                          }`}
+                        >
+                          {weekdayInfo.shortLabel}
+                        </span>
+                        <span className="text-sm font-bold leading-none tabular-nums">
+                          {String(opt.dayNumber).padStart(2, '0')}
+                        </span>
+                        <span
+                          className={`text-[9px] font-semibold leading-none ${
+                            active
+                              ? 'text-[#BFDBFE]'
+                              : opt.isToday
+                                ? 'text-[#0B4FD9]'
+                                : 'text-[#64748B]'
+                          }`}
+                        >
+                          {opt.isToday ? 'Hoje' : opt.monthShort}
+                        </span>
                       </button>
                     );
                   })}
                 </div>
                 <p className="text-[11px] text-[#475569]">
-                  Escolhe o dia da semana em que preferes receber o teu pedido (disponível de
-                  Segunda-feira a Domingo).
+                  As datas atualizam automaticamente a cada dia que passa — escolhe qualquer um dos
+                  próximos 7 dias (de Segunda a Domingo).
                 </p>
               </div>
 
