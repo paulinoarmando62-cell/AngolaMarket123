@@ -350,6 +350,12 @@ export const AFFILIATE_MODE_LABELS: Record<
     description:
       'O produto fica no catálogo, mas apenas tu ou parceiros autorizados podem gerar links de afiliado.',
   },
+  nenhuma: {
+    label: 'Sem Afiliados',
+    badge: 'Não quero afiliado',
+    description:
+      'Não quero ter afiliados neste produto. Venda exclusiva direta, sem comissão de afiliado (0%).',
+  },
 };
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, { name: string; subtitle: string }> = {

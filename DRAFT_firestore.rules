@@ -191,8 +191,12 @@ service cloud.firestore {
         && data.productType in ['fisico', 'digital']
         && data.priceAoa is number && data.priceAoa > 0 && data.priceAoa <= 50000000
         && (!('compareAtPriceAoa' in data) || (data.compareAtPriceAoa is number && data.compareAtPriceAoa >= 0 && data.compareAtPriceAoa <= 50000000))
-        && data.commissionRate is number && data.commissionRate >= 1 && data.commissionRate <= 60
-        && (!('affiliateMode' in data) || data.affiliateMode in ['aberta', 'fechada'])
+        && data.commissionRate is number && data.commissionRate >= 0 && data.commissionRate <= 60
+        && (!('affiliateMode' in data) || data.affiliateMode in ['aberta', 'fechada', 'nenhuma'])
+        && (
+          ('affiliateMode' in data && data.affiliateMode == 'nenhuma' && data.commissionRate == 0) ||
+          ((!('affiliateMode' in data) || data.affiliateMode != 'nenhuma') && data.commissionRate >= 1)
+        )
         && (!('platformFeeRate' in data) || (data.platformFeeRate is number && (data.platformFeeRate == 0 || data.platformFeeRate == 10)))
         && data.stock is number && data.stock >= 0 && data.stock <= 100000
         && data.sellerId is string && isValidId(data.sellerId)
@@ -738,6 +742,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/products/$(incoming().productId))
         && get(/databases/$(database)/documents/products/$(incoming().productId)).data.stock > 0
+        && get(/databases/$(database)/documents/products/$(incoming().productId)).data.get('affiliateMode', 'aberta') != 'nenhuma'
         && (
           get(/databases/$(database)/documents/products/$(incoming().productId)).data.get('affiliateMode', 'aberta') == 'aberta' ||
           get(/databases/$(database)/documents/products/$(incoming().productId)).data.sellerId == request.auth.uid

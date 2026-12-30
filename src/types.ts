@@ -26,7 +26,7 @@ export type ProductType = 'fisico' | 'digital';
 
 export type ProductCondition = 'novo' | 'seminovo' | 'usado' | 'recondicionado';
 
-export type AffiliateMode = 'aberta' | 'fechada';
+export type AffiliateMode = 'aberta' | 'fechada' | 'nenhuma';
 
 export type PaymentMethod =
   | 'multicaixa_express'
@@ -67,7 +67,7 @@ export const VALIDATION_LIMITS = {
   descriptionMin: 10,
   descriptionMax: 1600,
   priceMax: 50000000,
-  commissionMin: 1,
+  commissionMin: 0,
   commissionMax: 60,
   stockMax: 100000,
   sellerNameMin: 2,

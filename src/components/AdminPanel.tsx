@@ -473,7 +473,9 @@ export function AdminPanel({
           const commissionRate = prod?.commissionRate ?? matchedLink?.commissionRate ?? 10;
           const affiliateMode = prod?.affiliateMode ?? 'aberta';
           const canPayAffiliate =
-            Boolean(affiliateUid) && (affiliateMode !== 'fechada' || affiliateUid === sellerId);
+            Boolean(affiliateUid) &&
+            affiliateMode !== 'nenhuma' &&
+            (affiliateMode !== 'fechada' || affiliateUid === sellerId);
           const itemAffiliateFee = canPayAffiliate
             ? Math.round((item.lineTotalAoa * commissionRate) / 100)
             : 0;
@@ -1788,7 +1790,9 @@ export function AdminPanel({
                         <strong className={product.stock <= 0 ? 'text-rose-700' : 'text-[#0F1E3D]'}>
                           {product.stock <= 0 ? 'Esgotado' : `${product.stock} un.`}
                         </strong>{' '}
-                        · Comissão: {product.commissionRate}%
+                        {product.affiliateMode === 'nenhuma'
+                          ? '· Sem afiliados'
+                          : `· Comissão: ${product.commissionRate}%`}
                       </div>
                     </div>
 

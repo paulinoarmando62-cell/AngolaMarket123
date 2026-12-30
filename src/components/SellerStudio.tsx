@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { collection, deleteDoc, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import {
+  Ban,
   Calculator,
   ImagePlus,
   Layers,
@@ -354,7 +355,8 @@ export function SellerStudio({
   const isAdminAccount = isAdminUser(user);
   const effectivePlatformFeeRate = isAdminAccount ? 0 : PLATFORM_FEE_RATE;
   const numericPrice = Math.max(0, Number(priceAoa) || 0);
-  const numericCommission = Math.max(0, Math.min(60, Number(commissionRate) || 0));
+  const numericCommission =
+    affiliateMode === 'nenhuma' ? 0 : Math.max(0, Math.min(60, Number(commissionRate) || 0));
   const platformFeeAoa = Math.round((numericPrice * effectivePlatformFeeRate) / 100);
   const affiliateFeeAoa = Math.round((numericPrice * numericCommission) / 100);
   const sellerNetWithAffiliate = Math.max(0, numericPrice - platformFeeAoa - affiliateFeeAoa);
@@ -389,7 +391,7 @@ export function SellerStudio({
     const cleanGallery = imageUrls.slice(0, MAX_PRODUCT_IMAGES).map((u) => u.trim().slice(0, 300));
     const priceNum = Number(priceAoa);
     const compareNum = compareAtPriceAoa.trim() ? Number(compareAtPriceAoa) : 0;
-    const commNum = Number(commissionRate);
+    const commNum = affiliateMode === 'nenhuma' ? 0 : Number(commissionRate);
     const stockNum = Number(stock);
     const weightNum = productType === 'digital' ? 0 : Number(weightKg || 0);
 
@@ -420,9 +422,8 @@ export function SellerStudio({
       return;
     }
     if (
-      !Number.isFinite(commNum) ||
-      commNum < VALIDATION_LIMITS.commissionMin ||
-      commNum > VALIDATION_LIMITS.commissionMax
+      affiliateMode !== 'nenhuma' &&
+      (!Number.isFinite(commNum) || commNum < 1 || commNum > VALIDATION_LIMITS.commissionMax)
     ) {
       setFeedback({ type: 'err', text: 'A comissão deve estar entre 1% e 60%.' });
       return;
@@ -455,7 +456,7 @@ export function SellerStudio({
       weightKg: Number(weightNum.toFixed(2)),
       priceAoa: Math.round(priceNum),
       ...(compareNum > 0 ? { compareAtPriceAoa: Math.round(compareNum) } : {}),
-      commissionRate: Math.round(commNum),
+      commissionRate: affiliateMode === 'nenhuma' ? 0 : Math.round(commNum),
       platformFeeRate: effectivePlatformFeeRate,
       stock: Math.max(0, Math.min(VALIDATION_LIMITS.stockMax, Math.round(stockNum || 0))),
       sellerName: cleanSeller,
@@ -1000,18 +1001,25 @@ export function SellerStudio({
           5. Preço, Stock e Modalidade de Afiliação
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {(['aberta', 'fechada'] as AffiliateMode[]).map((modeOption) => {
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {(['aberta', 'fechada', 'nenhuma'] as AffiliateMode[]).map((modeOption) => {
             const info = AFFILIATE_MODE_LABELS[modeOption];
             const active = affiliateMode === modeOption;
             return (
               <button
                 key={modeOption}
                 type="button"
-                onClick={() => setAffiliateMode(modeOption)}
+                onClick={() => {
+                  setAffiliateMode(modeOption);
+                  if (modeOption !== 'nenhuma' && Number(commissionRate) < 1) {
+                    setCommissionRate('15');
+                  }
+                }}
                 className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
                   active
-                    ? 'border-[#0B4FD9] bg-[#EFF4FF]'
+                    ? modeOption === 'nenhuma'
+                      ? 'border-[#0F1E3D] bg-[#F1F5F9]'
+                      : 'border-[#0B4FD9] bg-[#EFF4FF]'
                     : 'border-[#D9E2F3] bg-white hover:border-[#93C5FD]'
                 }`}
               >
@@ -1019,14 +1027,20 @@ export function SellerStudio({
                   <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F1E3D]">
                     {modeOption === 'aberta' ? (
                       <Unlock className="w-3.5 h-3.5 text-[#0B4FD9]" />
-                    ) : (
+                    ) : modeOption === 'fechada' ? (
                       <Lock className="w-3.5 h-3.5 text-[#0B2252]" />
+                    ) : (
+                      <Ban className="w-3.5 h-3.5 text-[#475569]" />
                     )}
                     <span>{info.label}</span>
                   </div>
                   <span
-                    className={`text-[11px] font-semibold ${
-                      active ? 'text-[#0B4FD9]' : 'text-[#64748B]'
+                    className={`text-[11px] font-semibold shrink-0 ${
+                      active
+                        ? modeOption === 'nenhuma'
+                          ? 'text-[#0F1E3D]'
+                          : 'text-[#0B4FD9]'
+                        : 'text-[#64748B]'
                     }`}
                   >
                     {active ? 'Selecionado' : info.badge}
@@ -1076,13 +1090,17 @@ export function SellerStudio({
             </label>
             <input
               type="number"
-              required
-              min={1}
+              required={affiliateMode !== 'nenhuma'}
+              disabled={affiliateMode === 'nenhuma'}
+              min={affiliateMode === 'nenhuma' ? 0 : 1}
               max={60}
-              value={commissionRate}
+              value={affiliateMode === 'nenhuma' ? '0' : commissionRate}
               onChange={(e) => setCommissionRate(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-lg border border-[#D9E2F3] text-sm tabular-nums focus:outline-none focus:border-[#0B4FD9]"
+              className="w-full px-3 py-2.5 rounded-lg border border-[#D9E2F3] text-sm tabular-nums disabled:bg-[#EFF4FF] disabled:text-[#64748B] disabled:cursor-not-allowed focus:outline-none focus:border-[#0B4FD9]"
             />
+            {affiliateMode === 'nenhuma' && (
+              <p className="text-[10px] text-[#64748B] mt-1">Desativado (0%)</p>
+            )}
           </div>
           <div>
             <label className="block text-xs font-semibold text-[#0F1E3D] mb-1">
@@ -1136,28 +1154,42 @@ export function SellerStudio({
               )}
             </div>
             <div className="flex justify-between text-[#475569]">
-              <span>Comissão do afiliado ({numericCommission}%)</span>
-              <span className="text-rose-700 font-medium tabular-nums">
-                - {formatAoa(affiliateFeeAoa)}
+              <span>
+                {affiliateMode === 'nenhuma'
+                  ? 'Comissão do afiliado (Sem afiliados)'
+                  : `Comissão do afiliado (${numericCommission}%)`}
               </span>
+              {affiliateMode === 'nenhuma' ? (
+                <span className="text-[#64748B] font-medium tabular-nums">
+                  {formatAoa(0)}
+                </span>
+              ) : (
+                <span className="text-rose-700 font-medium tabular-nums">
+                  - {formatAoa(affiliateFeeAoa)}
+                </span>
+              )}
             </div>
           </div>
 
           <div className="pt-2.5 border-t border-[#D9E2F3] space-y-1">
             <div className="flex items-baseline justify-between">
               <span className="text-xs font-semibold text-[#0F1E3D]">
-                Vendedor recebe (venda por afiliado)
+                {affiliateMode === 'nenhuma'
+                  ? 'Vendedor recebe (venda direta)'
+                  : 'Vendedor recebe (venda por afiliado)'}
               </span>
               <span className="font-display text-lg font-bold text-[#0B4FD9] tabular-nums">
-                {formatAoa(sellerNetWithAffiliate)}
+                {formatAoa(affiliateMode === 'nenhuma' ? sellerNetDirect : sellerNetWithAffiliate)}
               </span>
             </div>
-            <div className="flex items-baseline justify-between text-[11px] text-[#475569]">
-              <span>Venda direta (sem afiliado)</span>
-              <span className="font-semibold text-[#0F1E3D] tabular-nums">
-                {formatAoa(sellerNetDirect)}
-              </span>
-            </div>
+            {affiliateMode !== 'nenhuma' && (
+              <div className="flex items-baseline justify-between text-[11px] text-[#475569]">
+                <span>Venda direta (sem afiliado)</span>
+                <span className="font-semibold text-[#0F1E3D] tabular-nums">
+                  {formatAoa(sellerNetDirect)}
+                </span>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -1295,12 +1327,18 @@ export function SellerStudio({
                 : isAdminAccount
                   ? 0
                   : PLATFORM_FEE_RATE;
+            const effectiveItemCommission =
+              item.affiliateMode === 'nenhuma' ? 0 : item.commissionRate;
             const netReceive = Math.round(
-              item.priceAoa * ((100 - itemFeeRate - item.commissionRate) / 100)
+              item.priceAoa * ((100 - itemFeeRate - effectiveItemCommission) / 100)
             );
             const photoCount = item.imageUrls?.length || (item.imageUrl ? 1 : 0);
             const affLabel =
-              item.affiliateMode === 'fechada' ? 'Afiliação Fechada' : 'Afiliação Aberta';
+              item.affiliateMode === 'nenhuma'
+                ? 'Sem Afiliados'
+                : item.affiliateMode === 'fechada'
+                  ? 'Afiliação Fechada'
+                  : 'Afiliação Aberta';
             return (
               <div
                 key={item.id}
@@ -1323,7 +1361,13 @@ export function SellerStudio({
                       <span aria-hidden="true">·</span>
                       <span>{photoCount} foto(s)</span>
                       <span aria-hidden="true">·</span>
-                      <span className="font-medium text-[#0B4FD9]">{affLabel}</span>
+                      <span
+                        className={`font-medium ${
+                          item.affiliateMode === 'nenhuma' ? 'text-[#64748B]' : 'text-[#0B4FD9]'
+                        }`}
+                      >
+                        {affLabel}
+                      </span>
                       <span aria-hidden="true">·</span>
                       <span
                         className={
@@ -1339,7 +1383,8 @@ export function SellerStudio({
                       {item.title}
                     </div>
                     <div className="text-xs text-[#475569] tabular-nums mt-0.5">
-                      {formatAoa(item.priceAoa)} · Líquido c/ afiliado:{' '}
+                      {formatAoa(item.priceAoa)} ·{' '}
+                      {item.affiliateMode === 'nenhuma' ? 'Líquido:' : 'Líquido c/ afiliado:'}{' '}
                       <strong className="text-[#0F1E3D]">{formatAoa(netReceive)}</strong> ·{' '}
                       {item.stock <= 0 ? (
                         <strong className="text-rose-700">Esgotado (0 un.)</strong>

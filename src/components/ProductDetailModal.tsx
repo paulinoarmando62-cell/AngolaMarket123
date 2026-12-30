@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  Ban,
   Check,
   Copy,
   Lock,
@@ -84,9 +85,10 @@ export function ProductDetailModal({
   const activeUrl = gallery[activePhotoIndex] || gallery[0];
 
   const commissionAoa = Math.round((product.priceAoa * product.commissionRate) / 100);
+  const isNoAffiliate = product.affiliateMode === 'nenhuma';
   const isClosedAffiliate =
     product.affiliateMode === 'fechada' && product.sellerId !== user?.uid;
-  const isAffiliateRestricted = isOutOfStock || isClosedAffiliate;
+  const isAffiliateRestricted = isOutOfStock || isClosedAffiliate || isNoAffiliate;
   const conditionText = product.condition
     ? PRODUCT_CONDITION_LABELS[product.condition]
     : 'Novo (Lacrado / Sem uso)';
@@ -294,7 +296,9 @@ export function ProductDetailModal({
                   )}
                   <div className="col-span-2">
                     <span className="text-[#64748B]">Afiliação: </span>
-                    <strong className="text-[#0B4FD9]">{affModeInfo.label}</strong>
+                    <strong className={isNoAffiliate ? 'text-[#475569]' : 'text-[#0B4FD9]'}>
+                      {affModeInfo.label}
+                    </strong>
                   </div>
                   {product.originAddress && (
                     <div className="col-span-2 flex items-start gap-1.5 pt-1 border-t border-[#D9E2F3]">
@@ -390,7 +394,12 @@ export function ProductDetailModal({
 
                 <div className="flex items-center justify-between gap-3 pt-2">
                   <span className="text-xs text-[#475569] tabular-nums">
-                    {isOutOfStock ? (
+                    {isNoAffiliate ? (
+                      <span className="inline-flex items-center gap-1 text-[#475569]">
+                        <Ban className="w-3.5 h-3.5" />
+                        <span>Sem afiliados neste produto (venda direta)</span>
+                      </span>
+                    ) : isOutOfStock ? (
                       <span className="inline-flex items-center gap-1 text-rose-700 font-semibold">
                         <Lock className="w-3.5 h-3.5" />
                         <span>Afiliação restrita até reposição de stock</span>
@@ -414,7 +423,12 @@ export function ProductDetailModal({
                     disabled={generating || isAffiliateRestricted}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#D9E2F3] bg-white text-xs font-semibold text-[#0F1E3D] hover:bg-[#EFF4FF] disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap cursor-pointer min-h-[38px]"
                   >
-                    {isOutOfStock ? (
+                    {isNoAffiliate ? (
+                      <>
+                        <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Sem Afiliados</span>
+                      </>
+                    ) : isOutOfStock ? (
                       <>
                         <Lock className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Afiliação Restrita</span>

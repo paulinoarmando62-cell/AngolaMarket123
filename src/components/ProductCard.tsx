@@ -81,7 +81,9 @@ export function ProductCard({ product, onSelect, onQuickAdd }: ProductCardProps)
               )}
             </div>
             <div className="text-xs text-[#475569] mt-0.5 tabular-nums">
-              Comissão afiliado: {product.commissionRate}% ({formatAoa(commissionAoa)})
+              {product.affiliateMode === 'nenhuma'
+                ? 'Venda direta (sem afiliados)'
+                : `Comissão afiliado: ${product.commissionRate}% (${formatAoa(commissionAoa)})`}
             </div>
             <div
               className={`text-[11px] font-semibold mt-1 tabular-nums ${

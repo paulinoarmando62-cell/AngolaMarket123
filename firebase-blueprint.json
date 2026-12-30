@@ -347,8 +347,8 @@
         },
         "affiliateMode": {
           "type": "string",
-          "enum": ["aberta", "fechada"],
-          "description": "Whether any affiliate can promote (aberta) or only producer-approved affiliates (fechada)."
+          "enum": ["aberta", "fechada", "nenhuma"],
+          "description": "Whether any affiliate can promote (aberta), only producer-approved affiliates (fechada), or no affiliates allowed (nenhuma)."
         },
         "platformFeeRate": {
           "type": "number",
